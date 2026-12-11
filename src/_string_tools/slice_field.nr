@@ -1,7 +1,7 @@
 global PLO: Field = 0x2833E84879B9709143E1F593F0000001;
 
-global PLO_200_felt: Field = 0x29B85045B68181585D2833E84879B9709143E1F593F0000001;
-global PHI_54_felt: Field = 0x30644E72E131A0;
+pub(crate) global PLO_200_felt: Field = 0x29B85045B68181585D2833E84879B9709143E1F593F0000001;
+pub(crate) global PHI_54_felt: Field = 0x30644E72E131A0;
 global TWO_POW_200: Field = 0x100000000000000000000000000000000000000000000000000;
 struct Slice200 {
     hihi: u64, // 7 bytes
@@ -48,9 +48,11 @@ unconstrained fn __slice_200_bits_from_field(f: Field) -> (Field, Field, bool) {
 
     let hi = res54 as Field;
 
+    // (p - 1) - x: the check bounds the split by p - 1, and the low limb of p is
+    // 0xF0000001, so subtracting 1 borrows nothing
     let mut PLO = PLO_200;
+    PLO.lolo -= 1;
     let mut borrow: bool = false;
-    // p - x
     borrow = PLO.lolo < res200.lolo;
     PLO.lohi -= borrow as u64;
     borrow = PLO.lohi < res200.lohi;
@@ -62,14 +64,28 @@ unconstrained fn __slice_200_bits_from_field(f: Field) -> (Field, Field, bool) {
 }
 
 pub fn slice_200_bits_from_field(f: Field) -> Field {
-    // Safety: check the comments below
+    // Safety: `slice_200_bits_from_field_inner` checks the split
     let (lo, hi, borrow) = unsafe { __slice_200_bits_from_field(f) };
+    slice_200_bits_from_field_inner(f, lo, hi, borrow)
+}
+
+/// The constrained core of `slice_200_bits_from_field`, taking the hint's split of
+/// `f` into its low 200 bits `lo`, its high bits `hi`, and the borrow of `p - lo`.
+pub(crate) fn slice_200_bits_from_field_inner(
+    f: Field,
+    lo: Field,
+    hi: Field,
+    borrow: bool,
+) -> Field {
     // checks that lo and hi are the correct slices of f
     assert(hi * TWO_POW_200 + lo == f);
     // checks that lo and hi are the correct bit sizes
     lo.assert_max_bit_size::<200>();
     hi.assert_max_bit_size::<56>();
-    let lo_diff = PLO_200_felt - lo + (borrow as Field * TWO_POW_200);
+    // `hi * 2^200 + lo <= p - 1` as integers. `PHI_54 * 2^200 + PLO_200` is p
+    // itself, and a non-strict bound against it would admit p as a second split
+    // of 0.
+    let lo_diff = PLO_200_felt - 1 - lo + (borrow as Field * TWO_POW_200);
     let hi_diff = PHI_54_felt - hi - borrow as Field;
     lo_diff.assert_max_bit_size::<200>();
     hi_diff.assert_max_bit_size::<56>();
