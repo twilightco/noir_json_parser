@@ -147,17 +147,6 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let mut current = TranscriptEntry::from_field(self.transcript[0]);
         let mut next: TranscriptEntry = TranscriptEntry::new();
 
-        // A key is hashed over its raw bytes, so `"a"` and `"\u0061"` would be two keys
-        // here and one key to a reader that decodes escapes. Every escape starts with a
-        // backslash, so a key whose bytes hold none has exactly one spelling.
-        // `backslashes_before[j]` counts the backslash bytes in `json[0..j]`.
-        let mut backslashes_before: [Field; NumBytes] = [0; NumBytes];
-        let mut backslash_count: Field = 0;
-        for j in 0..NumBytes {
-            backslashes_before[j] = backslash_count;
-            backslash_count += (self.json[j] == 92) as Field;
-        }
-
         for i in 0..MaxNumTokens - 1 {
             next = TranscriptEntry::from_field(self.transcript[i + 1]);
 
@@ -167,15 +156,6 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             if !valid_token {
                 assert(!next_is_key, "Cannot find key/value straddling KEY_DELIMITER_TOKEN");
             }
-
-            // The key's bytes are `json[index..index + length]`, between its quotes.
-            let key_backslashes = backslashes_before[cast_num_to_u32(current.index + current.length)
-                ]
-                - backslashes_before[cast_num_to_u32(current.index)];
-            assert(
-                key_backslashes * next_is_key as Field == 0,
-                "an object key holds an escape sequence",
-            );
 
             let old_transcript = self.transcript[i];
             let new_transcript = TranscriptEntry::to_field(
@@ -602,6 +582,16 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let mut transcript_ptr: Field = 0;
         let mut scan_mode = GRAMMAR_CAPTURE;
         let mut length: Field = 0;
+        // A key is hashed over its raw bytes, so `"a"` and `"\u0061"` would be two keys
+        // here and one key to a reader that decodes escapes; so would `"\xff"` and
+        // `"\xfe"` to a reader that turns invalid UTF-8 into U+FFFD. A key holding no
+        // backslash and no byte of 0x80 or more has exactly one spelling.
+        // `token_flagged` counts those bytes in the token being scanned, as `length`
+        // counts its bytes; `last_flagged` holds the count of the token pushed last.
+        // A key is the string pushed last before a `:` is pushed: whitespace pushes
+        // nothing, and a `:` after anything but a string fails the grammar check.
+        let mut token_flagged: Field = 0;
+        let mut last_flagged: Field = 0;
 
         // Safety: check the comments below
         let raw_transcript = unsafe { __build_transcript::<NumBytes, MaxNumTokens>(self.json) };
@@ -638,6 +628,25 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             // 1 gate
             length = length * (1 - push_transcript as Field) + increase_length as Field;
             std::as_witness(length);
+
+            // 2 gates: 0 for most bytes, 1 for a backslash or a byte of 0x80 or more,
+            // 2 for `:`
+            let byte_class = KEY_BYTE_CLASS[ascii as u32];
+            // 1 gate each
+            let flagged = byte_class * (2 - byte_class);
+            let pushes_colon = byte_class * (byte_class - 1) * push_transcript as Field;
+            std::as_witness(pushes_colon);
+            // 1 gate
+            assert(
+                pushes_colon * last_flagged == 0,
+                "an object key holds an escape sequence or a non-ASCII byte",
+            );
+            // 2 gates
+            last_flagged += push_transcript as Field * (token_flagged - last_flagged);
+            std::as_witness(last_flagged);
+            // 1 gate
+            token_flagged = token_flagged * (1 - push_transcript as Field) + flagged;
+            std::as_witness(token_flagged);
 
             // 1 gate
             transcript_ptr += push_transcript as Field;
@@ -889,6 +898,21 @@ pub(crate) fn assert_transcript_tail_empty<let MaxNumTokens: u32>(
     *        because we can use ROM arrays instead of RAM arrays
     *        (i.e. we're only reading from our arrays, we don't write to them in constrained functions)
     **/
+/// The class of each byte for the key check in `build_transcript`: 1 for a backslash
+/// or a byte of 0x80 or more, 2 for `:`, 0 for every other byte.
+global KEY_BYTE_CLASS: [Field; 256] = key_byte_class();
+
+comptime fn key_byte_class() -> [Field; 256] {
+    let mut table: [Field; 256] = [0; 256];
+    for i in 0..256 {
+        if (i == 92) | (i >= 128) {
+            table[i] = 1;
+        }
+    }
+    table[58] = 2;
+    table
+}
+
 unconstrained fn __build_transcript<let NumBytes: u32, let MaxNumTokens: u32>(
     json_array: [u8; NumBytes],
 ) -> [Field; MaxNumTokens] {
@@ -1902,12 +1926,11 @@ fn utf8_four_byte_sequence_in_a_value() {
     utf8_string_bytes_are(json, [240, 159, 152, 128]);
 }
 
-#[test]
-fn utf8_in_a_key() {
-    let json = Utf8Json::parse_json(UTF8_KEY);
-    // key "citt<c3><a0>", looked up by its raw bytes
-    let key: [u8; 6] = [99, 105, 116, 116, 195, 160];
-    assert(json.get_number_unchecked(key) == 1);
+/// Key "citt<c3><a0>": valid UTF-8, refused all the same. A key is compared byte for
+/// byte, so only an ASCII key without escapes has one spelling.
+#[test(should_fail_with = "an object key holds an escape sequence or a non-ASCII byte")]
+fn utf8_in_a_key_is_refused() {
+    let _ = Utf8Json::parse_json(UTF8_KEY);
 }
 
 /// Documents the limit: this is not valid UTF-8 and it parses anyway.

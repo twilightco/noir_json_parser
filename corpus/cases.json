@@ -2480,8 +2480,10 @@
       49,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "utf8-in-key",
     "reference_accepts": true
   },
@@ -3132,7 +3134,8 @@
       125
     ],
     "deviations": [
-      "escaped-key"
+      "escaped-key",
+      "non-ascii-key"
     ],
     "expect_accept": false,
     "name": "fuzz-0004",
@@ -3531,8 +3534,10 @@
       125,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0012",
     "reference_accepts": true
   },
@@ -3578,8 +3583,10 @@
       101,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0014",
     "reference_accepts": true
   },
@@ -3963,8 +3970,10 @@
       108,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0021",
     "reference_accepts": true
   },
@@ -3998,8 +4007,10 @@
       93,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0022",
     "reference_accepts": true
   },
@@ -4575,8 +4586,10 @@
       125,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0040",
     "reference_accepts": true
   },
@@ -4631,9 +4644,10 @@
       125
     ],
     "deviations": [
+      "non-ascii-key",
       "duplicate-keys"
     ],
-    "expect_accept": true,
+    "expect_accept": false,
     "name": "fuzz-0044",
     "reference_accepts": true
   },
@@ -4727,8 +4741,10 @@
       34,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0046",
     "reference_accepts": true
   },
@@ -4911,8 +4927,10 @@
       125,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0052",
     "reference_accepts": true
   },
@@ -5766,9 +5784,10 @@
       125
     ],
     "deviations": [
+      "non-ascii-key",
       "duplicate-keys"
     ],
-    "expect_accept": true,
+    "expect_accept": false,
     "name": "fuzz-0072",
     "reference_accepts": true
   },
@@ -5968,8 +5987,10 @@
       93,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0078",
     "reference_accepts": true
   },
@@ -6162,6 +6183,7 @@
     ],
     "deviations": [
       "escaped-key",
+      "non-ascii-key",
       "duplicate-keys"
     ],
     "expect_accept": false,
@@ -6742,7 +6764,8 @@
       125
     ],
     "deviations": [
-      "escaped-key"
+      "escaped-key",
+      "non-ascii-key"
     ],
     "expect_accept": false,
     "name": "fuzz-0097",
@@ -6886,8 +6909,10 @@
       51,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0100",
     "reference_accepts": true
   },
@@ -7194,7 +7219,8 @@
       125
     ],
     "deviations": [
-      "escaped-key"
+      "escaped-key",
+      "non-ascii-key"
     ],
     "expect_accept": false,
     "name": "fuzz-0110",
@@ -7423,7 +7449,8 @@
       125
     ],
     "deviations": [
-      "escaped-key"
+      "escaped-key",
+      "non-ascii-key"
     ],
     "expect_accept": false,
     "name": "fuzz-0118",
@@ -7717,7 +7744,8 @@
       125
     ],
     "deviations": [
-      "escaped-key"
+      "escaped-key",
+      "non-ascii-key"
     ],
     "expect_accept": false,
     "name": "fuzz-0126",
@@ -8424,8 +8452,10 @@
       108,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0137",
     "reference_accepts": true
   },
@@ -8542,8 +8572,10 @@
       125,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0138",
     "reference_accepts": true
   },
@@ -8605,8 +8637,10 @@
       53,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0140",
     "reference_accepts": true
   },
@@ -8714,9 +8748,10 @@
       125
     ],
     "deviations": [
+      "non-ascii-key",
       "duplicate-keys"
     ],
-    "expect_accept": true,
+    "expect_accept": false,
     "name": "fuzz-0142",
     "reference_accepts": true
   },
@@ -8779,8 +8814,10 @@
       108,
       125
     ],
-    "deviations": [],
-    "expect_accept": true,
+    "deviations": [
+      "non-ascii-key"
+    ],
+    "expect_accept": false,
     "name": "fuzz-0143",
     "reference_accepts": true
   },
