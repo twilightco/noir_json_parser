@@ -2,7 +2,7 @@
 //!
 //! These tests do not (and cannot) demonstrate the fix rejects a malicious hint --
 //! that needs a mutated oracle, see the accompanying report. What they pin down is the
-//! other half: that the new constraints in `key_exists_impl`, `get_keys_at_root` and
+//! other half: that the new constraints in the key lookup, `get_keys_at_root` and
 //! `assert_no_duplicate_keys` never reject an honest prover. Most of them would fail
 //! against a naive version of the fix that asserted adjacency without teaching the
 //! hint to return the *last* index of the largest entry below the target, because the

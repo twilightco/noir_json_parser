@@ -132,136 +132,21 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     /// algorithm is O(1) because of the preprocessing we have done
     /// Method computes a key hash and checks whether key hash exists in the list of sorted preprocessed key hashes
     /// If it does *not* exist, we can find two adjacent entries in `key_hashes` where `key_hashes[i]` < target_key_hash < `key_hashes[i+1]`
+    ///
+    /// The key search hint runs here, and `adapter_key_exists_at_inner` constrains its
+    /// answer for the key under `self.root_id` at array index 0.
     pub(crate) fn key_exists_impl<K>(self, key: K) -> (bool, u32)
     where
         K: KeyHashable,
     {
-        /*
-            Option A: key exists
-            Option B: key does NOT exist
-        If key does NOT exist. 3 cases
-            case 1: keyhash < first entry
-            case 2: keyhash > last entry
-            case 3: entry A > keyhash > entryB
-        */
         let keyhash = key.get_keyhash::<MaxKeyFields>();
-        let HASH_MAXIMUM = 0x1000000000000000000000000000000000000000000000000000000000000 - 1;
         let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
-
-        let keyhash = keyhash + self.root_id * two_pow_224;
-
-        // Safety: the assertion (search_result.lhs_index - search_result.rhs_index) * found == 0 constraints this function
+        let target = keyhash + self.root_id * two_pow_224;
+        // Safety: `adapter_key_exists_at_inner` binds every field of the witness to the
+        // sorted list
         let search_result =
-            unsafe { search_for_key_in_map::<MaxNumValues>(self.key_hashes, keyhash) };
-        if search_result.found {
-            assert_eq(search_result.lhs_index, search_result.rhs_index);
-        }
-
-        let found = search_result.found as Field;
-        let target_lt_smallest_entry = search_result.target_lt_smallest_entry;
-        let target_gt_largest_entry = search_result.target_gt_largest_entry;
-
-        // only one of "found", "target_lt_smallest_entry", "target_gt_largest_entry" can be true
-        let exclusion_test =
-            found + (target_gt_largest_entry as Field) + (target_lt_smallest_entry as Field);
-        exclusion_test.assert_max_bit_size::<1>();
-
-        /*
-            [soundness fix] bind the not-found witness to the sorted list.
-
-            INVARIANT USED. `self.key_hashes` is sorted non-decreasing:
-                key_hashes[i] <= key_hashes[i + 1]  for every i in 0..MaxNumValues - 1.
-            This is established in `keymap.nr:compute_keyhash_and_sort_json_entries`,
-            which builds `hashlist` and sorts it with `noir_sort::sort_advanced`. The
-            constrained part of that call proves (a) that `sorted` is a permutation of
-            `hashlist` (`get_shuffle_indices`, proved in both directions) and (b) the
-            chain `assert_lte_240_bit(sorted[i], sorted[i + 1])` over every adjacent
-            pair. Every entry of `hashlist` is a 200-bit key hash plus a 16-bit
-            `array_index` at 2^208 plus a 16-bit `parent_id` at 2^224, all range
-            checked (`slice_200_bits_from_field`, `KeyIndexData::from_field`), hence
-            < 2^240: the 240-bit comparison cannot wrap and really orders the list.
-            The same bound holds for `keyhash` below (200-bit hash + 16-bit `root_id`
-            at 2^224), so all the comparisons in this function are over integers.
-
-            NON-MEMBERSHIP. On a sorted list, "keyhash is not in key_hashes" is proved
-            by exactly one of three witnesses:
-              (a) keyhash < key_hashes[0]                    -> below every entry;
-              (b) key_hashes[MaxNumValues - 1] < keyhash     -> above every entry;
-              (c) key_hashes[j] < keyhash < key_hashes[j+1]  -> strictly between two
-                                                                *adjacent* entries.
-            The `assert_gt_240_bit` / `assert_lt_240_bit` pair further down proves the
-            inequalities; the missing piece was binding the *indices*.
-            Without it (c) degenerates into "between two arbitrary entries", which a
-            key that is actually present can simply be jumped over, and (b) is a free
-            pass: `target_gt_largest_entry` hands out rhs = HASH_MAXIMUM without ever
-            being compared to the last entry. The three asserts below are the missing
-            binding:
-              (a) target_lt_smallest_entry => rhs_index == 0
-              (b) target_gt_largest_entry  => lhs_index == MaxNumValues - 1
-              (c) none of the three flags  => rhs_index == lhs_index + 1
-            `middle` is boolean because `exclusion_test` is range checked to 1 bit.
-
-            PADDING. Unused slots of `key_data` hold 0, so they all hash to the *same*
-            constant (Poseidon of an empty key, array_index 0, parent_id 0), and
-            `keymap.nr:67` additionally forces one entry to 0. The sorted list is
-            therefore `0`, then a run of equal padding entries, then the real keys:
-            the smallest real key is *not* at index 0, and equal adjacent entries are
-            the norm rather than the exception. Two consequences:
-              * case (c) has to mean "adjacent in `key_hashes`", not "adjacent among
-                real keys" -- which it does, and the honest hint was taught to return
-                the *last* index of the largest entry below the target so that the two
-                indices really are consecutive (see `search_for_key_in_map`);
-              * anchoring (a) to index 0 costs an honest prover nothing: key_hashes[0]
-                is the forced 0 and every real target is >= 2^224 (root_id >= 1), so
-                branch (a) is never taken honestly, and a malicious prover taking it
-                must prove `keyhash < 0`, which is unsatisfiable.
-            Padding entries are all < 2^224 (parent_id == 0), so they can never be hit
-            by a lookup and their duplication is harmless here.
-
-            DEPTH. `get_object` / `get_array` only change `self.root_id`, and the
-            target is `key_hash + root_id * 2^224`: keys of every object in the record
-            live in the same sorted list, grouped by `parent_id` in the high bits.
-            Proving non-membership in the whole list implies non-membership in the
-            group, so the argument holds at every depth.
-        */
-        let middle = 1 - exclusion_test;
-        let lhs_index_f = search_result.lhs_index as Field;
-        let rhs_index_f = search_result.rhs_index as Field;
-        assert(
-            middle * (rhs_index_f - lhs_index_f - 1) == 0,
-            "key_exists: not-found witness entries are not adjacent",
-        );
-        assert(
-            (target_lt_smallest_entry as Field) * rhs_index_f == 0,
-            "key_exists: target_lt_smallest_entry must point at index 0",
-        );
-        assert(
-            (target_gt_largest_entry as Field) * (lhs_index_f - (MaxNumValues as Field - 1)) == 0,
-            "key_exists: target_gt_largest_entry must point at the last index",
-        );
-
-        // case where hash < self.key_hashes[0]
-        // 0 < hash < hashes[0]
-        let lhs = self.key_hashes[search_result.lhs_index];
-        let mut lhs = if target_lt_smallest_entry { 0 } else { lhs };
-
-        // case where hash > self.key_hashes[last]
-        // largest < x < -1
-        let rhs = self.key_hashes[search_result.rhs_index];
-        let mut rhs = if target_gt_largest_entry {
-            HASH_MAXIMUM
-        } else {
-            rhs
-        };
-
-        // case where hash == self.key_hashes[found_index]
-        lhs -= found;
-        rhs += found;
-
-        assert_gt_240_bit(keyhash, lhs);
-        assert_lt_240_bit(keyhash, rhs);
-
-        (search_result.found, search_result.lhs_index)
+            unsafe { search_for_key_in_map::<MaxNumValues>(self.key_hashes, target) };
+        self.adapter_key_exists_at_inner(keyhash, 0, self.root_id, search_result)
     }
 
     pub fn get_keys_at_root<let MaxNumKeys: u32, let MaxKeyBytes: u32>(
@@ -363,8 +248,8 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         JSON semantics where a key means one value requires. Call it
         once per record, before reading anything out of it.
 
-        How it works. `self.key_hashes` is sorted (see `key_exists_impl` for why that is
-        constrained), so duplicates are adjacent and one pass over the adjacent pairs is
+        How it works. `self.key_hashes` is sorted (see `adapter_key_exists_at_inner` for
+        why that is constrained), so duplicates are adjacent and one pass over the adjacent pairs is
         enough. The list is not made only of keys, though: it also holds the padding
         slots (all hashing to the same constant), the forced 0 of `keymap.nr:67` and the
         record's own root entry. Those all have `parent_id == 0`, hence a value < 2^224,
@@ -557,17 +442,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         self.adapter_key_exists_at_inner(keyhash, array_index, parent_id, search_result)
     }
 
-    /// The constrained core of `adapter_key_exists_at`, taking the witness of the
-    /// key search: whatever the witness says, the answer is true.
-    ///
-    /// The body is the body of `key_exists_impl` from the point where the target
-    /// is known: the same three not-found bindings, the same two 240-bit
-    /// comparisons, the same return. Only the head differs -- `key_exists_impl`
-    /// builds the target as `key.get_keyhash() + self.root_id * 2^224`, this one
-    /// packs it from its parts. Read the invariant written above those bindings in
-    /// `key_exists_impl`: nothing in it depends on where the high bits came from,
-    /// because `root_id` was never more to that proof than "the high 16 bits of
-    /// the target".
+    /// The constrained core of `adapter_key_exists_at` and `key_exists_impl`, taking
+    /// the witness of the key search: whatever the witness says, the answer is true.
+    /// `key_exists_impl` calls it with `array_index = 0` and `parent_id = self.root_id`.
     ///
     /// The target is packed as the sorted list packs every entry (`keymap.nr`):
     /// `keyhash + array_index * 2^208 + parent_id * 2^224`. Each part is
@@ -589,6 +466,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         parent_id.assert_max_bit_size::<16>();
         let target = keyhash + array_index * two_pow_208 + parent_id * two_pow_224;
 
+        /*
+            Option A: key exists
+            Option B: key does NOT exist
+        If key does NOT exist. 3 cases
+            case 1: keyhash < first entry
+            case 2: keyhash > last entry
+            case 3: entry A > keyhash > entryB
+        */
         if search_result.found {
             assert_eq(search_result.lhs_index, search_result.rhs_index);
         }
@@ -601,6 +486,66 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             found + (target_gt_largest_entry as Field) + (target_lt_smallest_entry as Field);
         exclusion_test.assert_max_bit_size::<1>();
 
+        /*
+            [soundness fix] bind the not-found witness to the sorted list.
+
+            INVARIANT USED. `self.key_hashes` is sorted non-decreasing:
+                key_hashes[i] <= key_hashes[i + 1]  for every i in 0..MaxNumValues - 1.
+            This is established in `keymap.nr:compute_keyhash_and_sort_json_entries`,
+            which builds `hashlist` and sorts it with `noir_sort::sort_advanced`. The
+            constrained part of that call proves (a) that `sorted` is a permutation of
+            `hashlist` (`get_shuffle_indices`, proved in both directions) and (b) the
+            chain `assert_lte_240_bit(sorted[i], sorted[i + 1])` over every adjacent
+            pair. Every entry of `hashlist` is a 200-bit key hash plus a 16-bit
+            `array_index` at 2^208 plus a 16-bit `parent_id` at 2^224, all range
+            checked (`slice_200_bits_from_field`, `KeyIndexData::from_field`), hence
+            < 2^240: the 240-bit comparison cannot wrap and really orders the list.
+            The same bound holds for `target` above, whose three parts are range
+            checked the same way, so all the comparisons in this function are over
+            integers.
+
+            NON-MEMBERSHIP. On a sorted list, "keyhash is not in key_hashes" is proved
+            by exactly one of three witnesses:
+              (a) keyhash < key_hashes[0]                    -> below every entry;
+              (b) key_hashes[MaxNumValues - 1] < keyhash     -> above every entry;
+              (c) key_hashes[j] < keyhash < key_hashes[j+1]  -> strictly between two
+                                                                *adjacent* entries.
+            The `assert_gt_240_bit` / `assert_lt_240_bit` pair further down proves the
+            inequalities; the missing piece was binding the *indices*.
+            Without it (c) degenerates into "between two arbitrary entries", which a
+            key that is actually present can simply be jumped over, and (b) is a free
+            pass: `target_gt_largest_entry` hands out rhs = HASH_MAXIMUM without ever
+            being compared to the last entry. The three asserts below are the missing
+            binding:
+              (a) target_lt_smallest_entry => rhs_index == 0
+              (b) target_gt_largest_entry  => lhs_index == MaxNumValues - 1
+              (c) none of the three flags  => rhs_index == lhs_index + 1
+            `middle` is boolean because `exclusion_test` is range checked to 1 bit.
+
+            PADDING. Unused slots of `key_data` hold 0, so they all hash to the *same*
+            constant (Poseidon of an empty key, array_index 0, parent_id 0), and
+            `keymap.nr:67` additionally forces one entry to 0. The sorted list is
+            therefore `0`, then a run of equal padding entries, then the real keys:
+            the smallest real key is *not* at index 0, and equal adjacent entries are
+            the norm rather than the exception. Two consequences:
+              * case (c) has to mean "adjacent in `key_hashes`", not "adjacent among
+                real keys" -- which it does, and the honest hint was taught to return
+                the *last* index of the largest entry below the target so that the two
+                indices really are consecutive (see `search_for_key_in_map`);
+              * anchoring (a) to index 0 costs an honest prover nothing: key_hashes[0]
+                is the forced 0 and every real target is >= 2^224 (root_id >= 1), so
+                branch (a) is never taken honestly, and a malicious prover taking it
+                must prove `keyhash < 0`, which is unsatisfiable.
+            Padding entries are all < 2^224 (parent_id == 0), so they can never be hit
+            by a lookup and their duplication is harmless here.
+
+            DEPTH. `get_object` / `get_array` only change `self.root_id`, which
+            `key_exists_impl` passes as `parent_id`, so the target is
+            `keyhash + root_id * 2^224`: keys of every object in the record live in
+            the same sorted list, grouped by `parent_id` in the high bits.
+            Proving non-membership in the whole list implies non-membership in the
+            group, so the argument holds at every depth.
+        */
         let middle = 1 - exclusion_test;
         let lhs_index_f = search_result.lhs_index as Field;
         let rhs_index_f = search_result.rhs_index as Field;
@@ -651,7 +596,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     /// is refused, because an array's elements carry the key hash of the last
     /// key seen before them and a key lookup under the array would find its
     /// element 0. `keyhash` must be below 2^200 and `parent_id` below 2^16
-    /// (`adapter_key_exists_at` checks both); the values this crate hands out
+    /// (`adapter_key_exists_at_inner` checks both); the values this crate hands out
     /// are -- `adapter_keyhash_of_limbs` and `KeyHashable` end in
     /// `slice_200_bits_from_field`, and `JSONEntry.id` is range checked to 16
     /// bits by `JSONEntry::from_field`.
