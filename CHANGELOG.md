@@ -9,6 +9,7 @@ Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
 * `parse_json` refuses a record whose object keys hold an escape sequence or a byte of 0x80 or more (`an object key holds an escape sequence or a non-ASCII byte`). A key and an escaped spelling of it, such as `"a"` and `"\u0061"`, were two keys to the parser and one key to a reader that decodes escapes; two invalid UTF-8 keys, such as `"\xff"` and `"\xfe"`, were one key, U+FFFD, to a reader that decodes leniently. ([twilightco/twilight-one#8397](https://github.com/twilightco/twilight-one/issues/8397))
 * `adapter_key_exists_at` takes the key hash, the array index and the parent identity as three arguments and range-checks each, in place of one packed target. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
 * `adapter_entry_under` refuses a key that exists under a `parent_id` that does not name an object; a key lookup under an array found the array's first element. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+* `key_exists` refuses a root that is an array (`cannot extract array elements via a key`), as `get_json_entry` does. After `get_array`, a key lookup on the array found its first element, which carries the key hash of the last key seen.
 
 ### Features
 

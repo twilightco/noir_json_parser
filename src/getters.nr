@@ -120,10 +120,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     }
 
     /// returns a bool that describes whether a given key exists at the root of the JSON
+    ///
+    /// Refuses a root that is an array: an array's elements carry the key hash of the last
+    /// key seen, so a key lookup there would find an element rather than a key.
     pub fn key_exists<K>(self, key: K) -> bool
     where
         K: KeyHashable,
     {
+        assert(self.layer_type_of_root != ARRAY_LAYER, "cannot extract array elements via a key");
         self.key_exists_impl(key).0
     }
 

@@ -14,6 +14,15 @@ fn lookup_target_checked_key_b_under_the_array_b() {
     let _ = json.adapter_entry_under(array_b, "b".as_bytes().get_keyhash::<2>());
 }
 
+// After `get_array("b")` the root is the array `b`, whose element 0 carries the key hash
+// of `b`: a key lookup there would find the element, not a key.
+#[test(should_fail_with = "cannot extract array elements via a key")]
+fn lookup_target_checked_key_exists_on_an_array_root() {
+    let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"b\":[5,6]}");
+    let array_b = json.get_array("b".as_bytes()).unwrap();
+    let _ = array_b.key_exists("b".as_bytes());
+}
+
 // The hint for the parent's entry pointed at the root object instead of the array `b`:
 // an object, but not the container the lookup names.
 #[test(should_fail_with = "adapter_entry_under: parent_id does not name an object")]
