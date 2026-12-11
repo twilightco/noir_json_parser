@@ -14,8 +14,14 @@ pub unconstrained fn get_lte_predicate_large(x: Field, y: Field) -> bool {
 }
 
 pub fn lte_field_240_bit(x: Field, y: Field) -> bool {
-    // Safety: check the comments below
+    // Safety: `lte_field_240_bit_inner` checks the predicate
     let predicate = unsafe { get_lte_predicate_large(x, y) };
+    lte_field_240_bit_inner(x, y, predicate)
+}
+
+/// The constrained core of `lte_field_240_bit`, taking the hint's predicate. It decides
+/// `x <= y` only when both are below 2^240.
+pub(crate) fn lte_field_240_bit_inner(x: Field, y: Field, predicate: bool) -> bool {
     let delta = y as Field - x as Field;
 
     // Select `y - x` when the predicate is true and `x - y - 1` when it is false.

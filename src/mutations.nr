@@ -16,17 +16,19 @@
 //!      shape of the attack: the prover controls those arrays, the constraints are
 //!      what pin them to the bytes.
 //!
-//!   2. **Re-implement the constrained core with the hint forced to a lie.** For a
-//!      pure arithmetic gadget (`lte_field_240_bit` and friends) the hint is a local,
-//!      so a few lines reproduce the gadget with the hint replaced by a false value.
-//!      Where the pre-fix version accepted the lie, the old algebra is kept next to
-//!      the new one and pinned by a test, so a regression is loud.
+//!   2. **Call the constrained core with the hint's output forced to a lie.** A
+//!      pure arithmetic gadget (`lte_field_240_bit`, `lt_field_16_bit`) is a wrapper
+//!      that runs its hint and hands the predicate to a core, so a test calls the core
+//!      with a false predicate. The test runs the library's own constraint, so putting
+//!      the pre-fix algebra back in the core turns it red.
 //!
 //! What this file cannot do is mutate a hint *in place* inside `parse_json`: an attack
 //! on the tokenizer or on the key search needs a patched build of the library, driven
 //! from outside the test suite. Where an invariant cannot be reached from here, the
 //! comment above the constraint that holds it says so.
-use crate::_comparison_tools::lt::{lt_field_16_bit, lte_field_240_bit};
+use crate::_comparison_tools::lt::{
+    lt_field_16_bit, lt_field_16_bit_inner, lte_field_240_bit, lte_field_240_bit_inner,
+};
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 
@@ -153,62 +155,37 @@ fn honest_record_has_no_duplicate_keys() {
 //
 // `noir_sort` is handed `lte_field_240_bit` as its comparator, so the ordering of
 // `key_hashes` -- which is what makes the binary-search-free key lookup sound -- rests
-// on this range check and nothing else. The hint is a local, so a lie is easy to
-// express here.
-
-/// `lte_field_240_bit` with the predicate supplied instead of hinted.
-fn lte_240_with_forced_predicate(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - delta + predicate as Field - 1;
-    lt_parameter.assert_max_bit_size::<240>();
-    predicate
-}
-
-/// The same gadget with the algebra as it stood before the fix: the false branch
-/// evaluated `x - y + 1` rather than `x - y - 1`, which is off by two.
-fn lte_240_with_the_old_algebra(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - predicate as Field - delta + 1;
-    lt_parameter.assert_max_bit_size::<240>();
-    predicate
-}
+// on this range check and nothing else. The core takes the predicate, so a lie is easy
+// to express here.
 
 /// The lie: claim `x > y` for two adjacent values. The corrected false branch is
 /// `x - y - 1 = -2`, which is not a 240-bit number.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_adjacent_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(5, 6, false);
+    let _ = lte_field_240_bit_inner(5, 6, false);
 }
 
 /// The same lie one step further apart, to show the branch is not accidentally tight.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_distant_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(5, 500, false);
+    let _ = lte_field_240_bit_inner(5, 500, false);
 }
 
 /// The lie in the other direction: claim `x <= y` when `x > y`.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_less_or_equal_when_greater_is_rejected() {
-    let _ = lte_240_with_forced_predicate(6, 5, true);
+    let _ = lte_field_240_bit_inner(6, 5, true);
 }
 
 /// Equality is the boundary the sort leans on: `x <= x` must hold, and `x > x` must not.
 #[test]
 fn lte_240_accepts_equality() {
-    assert(lte_240_with_forced_predicate(7, 7, true));
+    assert(lte_field_240_bit_inner(7, 7, true));
 }
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_equal_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(7, 7, false);
-}
-
-/// What the fix was for: the old algebra evaluated `x - y + 1`, which is *zero* when
-/// `y == x + 1` -- so a prover could claim `x > y` for any two adjacent hashes and the
-/// range check passed. This test fails the day someone puts the old expression back.
-#[test]
-fn the_old_algebra_accepted_a_lie_about_adjacent_values() {
-    assert(lte_240_with_the_old_algebra(5, 6, false) == false);
+    let _ = lte_field_240_bit_inner(7, 7, false);
 }
 
 /// The honest comparator still answers correctly across the boundary.
@@ -220,23 +197,17 @@ fn lte_240_is_correct_around_the_boundary() {
     assert(lte_field_240_bit(0, 0));
 }
 
-/// `lt_field_16_bit` guards every array index against `num_children`; its algebra was
-/// already right, and this pins it.
-fn lt_16_with_forced_predicate(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - predicate as Field - delta;
-    lt_parameter.assert_max_bit_size::<16>();
-    predicate
-}
+// `lt_field_16_bit` guards every array index against `num_children`; its algebra was
+// already right, and these rows pin it in its core.
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lt_16_claiming_less_when_equal_is_rejected() {
-    let _ = lt_16_with_forced_predicate(4, 4, true);
+    let _ = lt_field_16_bit_inner(4, 4, true);
 }
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lt_16_claiming_not_less_when_less_is_rejected() {
-    let _ = lt_16_with_forced_predicate(3, 4, false);
+    let _ = lt_field_16_bit_inner(3, 4, false);
 }
 
 #[test]
