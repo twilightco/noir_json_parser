@@ -1,7 +1,7 @@
 //! A lookup target packs a 200-bit hash, a 16-bit array index and a 16-bit parent
 //! identity, each range-checked, so a lookup under a container of identity 256 or more
 //! succeeds; and a key lookup under an array is refused.
-use crate::getters::KeyHashable;
+use crate::getters::{KeyHashable, KeySearchResult, search_for_key_in_map};
 use crate::json::JSON;
 
 // {"b":[5,6]}: element 0 of the array carries the key hash of `b`, the last key seen.
@@ -25,11 +25,37 @@ fn lookup_target_checked_parent_hint_points_at_another_object() {
             root_object_index = i;
         }
     }
-    let _ = json.adapter_entry_under_inner(
-        array_b,
-        "b".as_bytes().get_keyhash::<2>(),
-        root_object_index,
-    );
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let target = keyhash + array_b * 0x100000000000000000000000000000000000000000000000000000000;
+    // Safety: the honest key search witness; only the parent hint is tampered
+    let search_result = unsafe { search_for_key_in_map(json.adapter_key_hashes(), target) };
+    let _ = json.adapter_entry_under_inner(array_b, keyhash, search_result, root_object_index);
+}
+
+// Key `b` exists, but the witness says it does not, naming the two sorted entries on
+// either side of it as adjacent neighbours of the target.
+#[test(should_fail_with = "call to assert_max_bit_size")]
+fn lookup_target_checked_forged_not_found_witness() {
+    let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"b\":2}");
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let root_id = 1;
+    let target = keyhash + root_id * 0x100000000000000000000000000000000000000000000000000000000;
+    let key_hashes = json.adapter_key_hashes();
+    let mut b_index = 0;
+    for i in 0..8 {
+        if key_hashes[i] == target {
+            b_index = i;
+        }
+    }
+    let lhs_index = if b_index == 0 { 0 } else { b_index - 1 };
+    let forged = KeySearchResult {
+        found: false,
+        target_lt_smallest_entry: false,
+        target_gt_largest_entry: false,
+        lhs_index,
+        rhs_index: lhs_index + 1,
+    };
+    let _ = json.adapter_key_exists_at_inner(keyhash, 0, root_id, forged);
 }
 
 global HIGH_IDENTITY_LENGTH: u32 = 784;

@@ -16,11 +16,11 @@ use crate::utils::cast_num_to_u32;
 
 /// records data used to reason about whether a key exists in a json blob
 pub struct KeySearchResult {
-    found: bool, // does the key exist?
-    target_lt_smallest_entry: bool, // is the target keyhash smaller than the smallest keyhash in self.key_hashes?
-    target_gt_largest_entry: bool, // is the target keyhash larger than the largest keyhash in self.key_hashes?
-    lhs_index: u32, // either the index of the key being searched for, or the index of the keyhash in self.key_hashes that is closest to keyhash (hash > lhs_index_hash)
-    rhs_index: u32, // either the index of the key being searched for, or the index of the keyhash in self.key_hashes that is closest to keyhash (hash < rhs_index_hash)
+    pub found: bool, // does the key exist?
+    pub target_lt_smallest_entry: bool, // is the target keyhash smaller than the smallest keyhash in self.key_hashes?
+    pub target_gt_largest_entry: bool, // is the target keyhash larger than the largest keyhash in self.key_hashes?
+    pub lhs_index: u32, // either the index of the key being searched for, or the index of the keyhash in self.key_hashes that is closest to keyhash (hash > lhs_index_hash)
+    pub rhs_index: u32, // either the index of the key being searched for, or the index of the keyhash in self.key_hashes that is closest to keyhash (hash < rhs_index_hash)
 }
 
 pub trait KeyHashable {
@@ -547,11 +547,36 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     /// range-checked first, to 200, 16 and 16 bits, so the target is below
     /// 2^240, the two 240-bit comparisons order integers rather than wrap, and
     /// no part can spill into the next one.
+    ///
+    /// Under an array identity the lookup matches the elements, and each element
+    /// carries the key hash of the last key seen before it: `(keyhash, 0, array_id)`
+    /// returns `exists = true` and element 0 when `keyhash` is the key that holds the
+    /// array. A key lookup must go through `adapter_entry_under`, or check the
+    /// parent's type itself.
     pub fn adapter_key_exists_at(
         self,
         keyhash: Field,
         array_index: Field,
         parent_id: Field,
+    ) -> (bool, u32) {
+        let two_pow_208 = 0x10000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
+        let target = keyhash + array_index * two_pow_208 + parent_id * two_pow_224;
+        // Safety: `adapter_key_exists_at_inner` binds every field of the witness to
+        // the sorted list
+        let search_result =
+            unsafe { search_for_key_in_map::<MaxNumValues>(self.key_hashes, target) };
+        self.adapter_key_exists_at_inner(keyhash, array_index, parent_id, search_result)
+    }
+
+    /// The constrained core of `adapter_key_exists_at`, taking the witness of the
+    /// key search: whatever the witness says, the answer is true.
+    pub fn adapter_key_exists_at_inner(
+        self,
+        keyhash: Field,
+        array_index: Field,
+        parent_id: Field,
+        search_result: KeySearchResult,
     ) -> (bool, u32) {
         let HASH_MAXIMUM = 0x1000000000000000000000000000000000000000000000000000000000000 - 1;
         let two_pow_208 = 0x10000000000000000000000000000000000000000000000000000;
@@ -561,10 +586,6 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         parent_id.assert_max_bit_size::<16>();
         let target = keyhash + array_index * two_pow_208 + parent_id * two_pow_224;
 
-        // Safety: exactly as in `key_exists_impl` -- the asserts below bind
-        // every field of the returned witness to the sorted list.
-        let search_result =
-            unsafe { search_for_key_in_map::<MaxNumValues>(self.key_hashes, target) };
         if search_result.found {
             assert_eq(search_result.lhs_index, search_result.rhs_index);
         }
@@ -636,21 +657,31 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         parent_id: Field,
         keyhash: Field,
     ) -> (bool, Field, Field, Field, Field, Field) {
-        // Safety: `adapter_entry_under_inner` checks that the entry it names is the
-        // object `parent_id` whenever the key exists
-        let parent_index = unsafe { self.__container_entry_index(parent_id) };
-        self.adapter_entry_under_inner(parent_id, keyhash, parent_index)
+        let target =
+            keyhash + parent_id * 0x100000000000000000000000000000000000000000000000000000000;
+        // Safety: `adapter_entry_under_inner` binds the key search witness to the
+        // sorted list, and checks that the entry `parent_index` names is the object
+        // `parent_id` whenever the key exists
+        let (search_result, parent_index) = unsafe {
+            (
+                search_for_key_in_map::<MaxNumValues>(self.key_hashes, target),
+                self.__container_entry_index(parent_id),
+            )
+        };
+        self.adapter_entry_under_inner(parent_id, keyhash, search_result, parent_index)
     }
 
-    /// The constrained core of `adapter_entry_under`, taking the hint's index of
-    /// the entry of the container `parent_id`.
+    /// The constrained core of `adapter_entry_under`, taking the key search witness
+    /// and the hint's index of the entry of the container `parent_id`.
     pub(crate) fn adapter_entry_under_inner(
         self,
         parent_id: Field,
         keyhash: Field,
+        search_result: KeySearchResult,
         parent_index: u32,
     ) -> (bool, Field, Field, Field, Field, Field) {
-        let (exists, key_index) = self.adapter_key_exists_at(keyhash, 0, parent_id);
+        let (exists, key_index) =
+            self.adapter_key_exists_at_inner(keyhash, 0, parent_id, search_result);
         // Container identities are unique (`keymap.nr`), so an object entry carrying
         // `parent_id` proves no array does.
         let parent: JSONEntry = self.json_entries_packed[parent_index].into();
@@ -784,7 +815,7 @@ unconstrained fn find_key_in_map<let MaxNumValues: u32>(
 /// if `target` does not exist, we return the two indices of adjacent
 /// entries in `self.key_hashes`, lhs_index, rhs_index, where
 /// lhs_index < key_hash < rhs_index
-unconstrained fn search_for_key_in_map<let MaxNumValues: u32>(
+pub(crate) unconstrained fn search_for_key_in_map<let MaxNumValues: u32>(
     key_hashes: [Field; MaxNumValues],
     target: Field,
 ) -> KeySearchResult {
