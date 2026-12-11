@@ -77,3 +77,4 @@ pub type JSON16kb = JSON<16384, 532, 2048, 1025, 2>;
 mod conformance;
 mod mutations;
 mod soundness_fix;
+mod tests;

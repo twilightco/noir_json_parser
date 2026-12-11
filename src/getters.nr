@@ -1,4 +1,6 @@
-use crate::_comparison_tools::bounds_checker::get_validity_flags;
+use crate::_comparison_tools::bounds_checker::{
+    __get_validity_flags, get_validity_flags, get_validity_flags_inner,
+};
 use crate::_comparison_tools::lt::{assert_gt_240_bit, assert_lt_240_bit, lt_field_16_bit};
 use crate::_string_tools::string_chopper::slice_string;
 use crate::enums::Layer::ARRAY_LAYER;
@@ -383,19 +385,33 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         Cost: ~5 gates per `MaxNumValues` slot plus one 240-bit range check.
     */
     pub fn assert_no_duplicate_keys(self) {
+        // Safety: `num_padding` only selects which adjacent pairs are checked.
+        // `assert_no_duplicate_keys_inner` pins the skipped prefix to entries with
+        // `parent_id == 0`, which no key lookup can ever target, so a wrong hint cannot
+        // hide a duplicate key.
+        let num_padding = unsafe { __count_non_key_entries::<MaxNumValues>(self.key_hashes) };
+        let mask_boundary = num_padding - 1;
+        // Safety: `get_validity_flags_inner` holds the mask to the prefix mask of its boundary.
+        let padding_mask = unsafe { __get_validity_flags::<MaxNumValues>(mask_boundary) };
+        self.assert_no_duplicate_keys_inner(num_padding, padding_mask);
+    }
+
+    /// The constrained core of `assert_no_duplicate_keys`, taking the two hints'
+    /// outputs: the length of the padding prefix and the mask of that prefix.
+    pub(crate) fn assert_no_duplicate_keys_inner(
+        self,
+        num_padding: u32,
+        padding_mask: [u32; MaxNumValues],
+    ) {
         let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
 
-        // Safety: `num_padding` only selects which adjacent pairs are checked. The
-        // assert below pins the skipped prefix to entries with `parent_id == 0`, which
-        // no key lookup can ever target, so a wrong hint cannot hide a duplicate key.
-        let num_padding = unsafe { __count_non_key_entries::<MaxNumValues>(self.key_hashes) };
         assert(num_padding != 0, "assert_no_duplicate_keys: empty padding prefix");
         assert_lt_240_bit(self.key_hashes[num_padding - 1], two_pow_216);
 
         // `valid[j] = j < num_padding - 1`, so `valid[i - 1] = i < num_padding`.
         // Shifting by one keeps the boundary below the array length even when every
         // entry is padding (an empty record `{}`), which `get_validity_flags` requires.
-        let valid: [u32; MaxNumValues] = get_validity_flags(num_padding - 1);
+        let valid: [u32; MaxNumValues] = get_validity_flags_inner(num_padding - 1, padding_mask);
         for i in 1..MaxNumValues {
             let diff = self.key_hashes[i] - self.key_hashes[i - 1];
             assert(

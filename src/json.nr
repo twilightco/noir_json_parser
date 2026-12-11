@@ -1,4 +1,6 @@
-use crate::_comparison_tools::bounds_checker::get_validity_flags;
+use crate::_comparison_tools::bounds_checker::{
+    __get_validity_flags, get_validity_flags, get_validity_flags_inner,
+};
 use crate::enums::CaptureMode::GRAMMAR_CAPTURE;
 use crate::enums::Layer::{ARRAY_LAYER, OBJECT_LAYER};
 use crate::enums::Token::{
@@ -768,13 +770,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         // The transcript returned by the unconstrained post-processing hint is
         // part of the parser's witness. Constrain every slot beyond the final
         // logical length to the canonical empty value.
-        let final_valid: [u32; MaxNumTokens] = get_validity_flags(self.transcript_length);
-        for i in 0..MaxNumTokens {
-            assert(
-                self.transcript[i] * (1 - final_valid[i] as Field) == 0,
-                "capture_missing_tokens: non-empty transcript tail",
-            );
-        }
+        // Safety: `assert_transcript_tail_empty` holds the mask to the prefix mask of the length.
+        let final_valid = unsafe { __get_validity_flags::<MaxNumTokens>(self.transcript_length) };
+        assert_transcript_tail_empty(self.transcript, self.transcript_length, final_valid);
 
         // TODO we could make this more efficient...probably not a big deal though
         let first = TranscriptEntry::from_field(self.transcript[0]);
@@ -835,6 +833,22 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
     pub fn parse_json_from_string<let StringBytes: u32>(s: str<StringBytes>) -> Self {
         JSON::parse_json(s.as_bytes())
+    }
+}
+
+/// The tail check of `capture_missing_tokens`, taking the hinted mask of `length`:
+/// every slot of `transcript` at or past `length` is the canonical empty value.
+pub(crate) fn assert_transcript_tail_empty<let MaxNumTokens: u32>(
+    transcript: [Field; MaxNumTokens],
+    length: u32,
+    mask: [u32; MaxNumTokens],
+) {
+    let final_valid = get_validity_flags_inner(length, mask);
+    for i in 0..MaxNumTokens {
+        assert(
+            transcript[i] * (1 - final_valid[i] as Field) == 0,
+            "capture_missing_tokens: non-empty transcript tail",
+        );
     }
 }
 

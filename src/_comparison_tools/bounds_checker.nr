@@ -31,7 +31,7 @@ pub fn get_validity_flags<let N: u32>(boundary: u32) -> [u32; N] {
     get_validity_flags_inner(boundary, flags)
 }
 
-unconstrained fn __get_validity_flags<let N: u32>(boundary: u32) -> [u32; N] {
+pub(crate) unconstrained fn __get_validity_flags<let N: u32>(boundary: u32) -> [u32; N] {
     let mut result: [u32; N] = [0; N];
     for i in 0..N {
         if i < boundary {
@@ -54,13 +54,19 @@ unconstrained fn __get_validity_flags<let N: u32>(boundary: u32) -> [u32; N] {
  *                 aligns with what is expected from testing `i < boundary`
  *  N.B. this method will revert if `boundary > N`
  **/
-fn get_validity_flags_inner<let N: u32>(boundary: u32, flags: [u32; N]) -> [u32; N] {
+pub(crate) fn get_validity_flags_inner<let N: u32>(boundary: u32, flags: [u32; N]) -> [u32; N] {
     let initial_flag = flags[0];
     let final_flag = flags[N - 1];
 
     // check first and last flags are in the range [0, 1]
     assert(initial_flag * initial_flag == initial_flag);
     assert(final_flag * final_flag == final_flag);
+    // An all-ones mask has no 1 -> 0 step, so its transition index is 0 like the
+    // all-zeros mask's; pinning the first flag makes the mask unique at boundary 0.
+    assert(
+        initial_flag == (boundary != 0) as u32,
+        "get_validity_flags: the first flag must be set exactly when the boundary is non-zero",
+    );
 
     let mut transition_index = 0;
 
