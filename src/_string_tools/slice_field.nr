@@ -70,7 +70,8 @@ pub fn slice_200_bits_from_field(f: Field) -> Field {
 }
 
 /// The constrained core of `slice_200_bits_from_field`, taking the hint's split of
-/// `f` into its low 200 bits `lo`, its high bits `hi`, and the borrow of `p - lo`.
+/// `f` into its low 200 bits `lo`, its high bits `hi`, and `borrow`, the borrow of
+/// `(p - 1) - lo` in the low 200 bits, which is set exactly when `lo >= PLO_200`.
 pub(crate) fn slice_200_bits_from_field_inner(
     f: Field,
     lo: Field,
