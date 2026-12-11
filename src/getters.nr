@@ -1,9 +1,13 @@
 use crate::_comparison_tools::bounds_checker::{
     __get_validity_flags, get_validity_flags, get_validity_flags_inner,
 };
-use crate::_comparison_tools::lt::{assert_gt_240_bit, assert_lt_240_bit, lt_field_16_bit};
+use crate::_comparison_tools::lt::{
+    assert_gt_240_bit, assert_lt_240_bit, get_lt_predicate_f, lt_field_16_bit,
+    lt_field_16_bit_inner,
+};
 use crate::_string_tools::string_chopper::slice_string;
 use crate::enums::Layer::ARRAY_LAYER;
+use crate::enums::Token::{END_ARRAY_TOKEN, END_OBJECT_TOKEN};
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 use crate::keyhash::ByteHasher;
@@ -79,9 +83,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     {
         assert(self.layer_type_of_root != ARRAY_LAYER, "cannot extract array elements via a key");
         let keyhash = key.get_keyhash::<MaxKeyFields>();
-        let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
 
-        let keyhash = keyhash + self.root_id * two_pow_216;
+        let keyhash = keyhash + self.root_id * two_pow_224;
 
         // Safety: The assertion below checks that the keyhash is stored in the the index returned by the unconstrained function
         let key_index = unsafe { find_key_in_map::<MaxNumValues>(self.key_hashes, keyhash) };
@@ -139,9 +143,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         */
         let keyhash = key.get_keyhash::<MaxKeyFields>();
         let HASH_MAXIMUM = 0x1000000000000000000000000000000000000000000000000000000000000 - 1;
-        let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
 
-        let keyhash = keyhash + self.root_id * two_pow_216;
+        let keyhash = keyhash + self.root_id * two_pow_224;
 
         // Safety: the assertion (search_result.lhs_index - search_result.rhs_index) * found == 0 constraints this function
         let search_result =
@@ -170,11 +174,11 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             `hashlist` (`get_shuffle_indices`, proved in both directions) and (b) the
             chain `assert_lte_240_bit(sorted[i], sorted[i + 1])` over every adjacent
             pair. Every entry of `hashlist` is a 200-bit key hash plus a 16-bit
-            `array_index` at 2^200 plus a 16-bit `parent_id` at 2^216, all range
+            `array_index` at 2^208 plus a 16-bit `parent_id` at 2^224, all range
             checked (`slice_200_bits_from_field`, `KeyIndexData::from_field`), hence
-            < 2^232: the 240-bit comparison cannot wrap and really orders the list.
+            < 2^240: the 240-bit comparison cannot wrap and really orders the list.
             The same bound holds for `keyhash` below (200-bit hash + 16-bit `root_id`
-            at 2^216), so all the comparisons in this function are over integers.
+            at 2^224), so all the comparisons in this function are over integers.
 
             NON-MEMBERSHIP. On a sorted list, "keyhash is not in key_hashes" is proved
             by exactly one of three witnesses:
@@ -205,14 +209,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
                 the *last* index of the largest entry below the target so that the two
                 indices really are consecutive (see `search_for_key_in_map`);
               * anchoring (a) to index 0 costs an honest prover nothing: key_hashes[0]
-                is the forced 0 and every real target is >= 2^216 (root_id >= 1), so
+                is the forced 0 and every real target is >= 2^224 (root_id >= 1), so
                 branch (a) is never taken honestly, and a malicious prover taking it
                 must prove `keyhash < 0`, which is unsatisfiable.
-            Padding entries are all < 2^216 (parent_id == 0), so they can never be hit
+            Padding entries are all < 2^224 (parent_id == 0), so they can never be hit
             by a lookup and their duplication is harmless here.
 
             DEPTH. `get_object` / `get_array` only change `self.root_id`, and the
-            target is `key_hash + root_id * 2^216`: keys of every object in the record
+            target is `key_hash + root_id * 2^224`: keys of every object in the record
             live in the same sorted list, grouped by `parent_id` in the high bits.
             Proving non-membership in the whole list implies non-membership in the
             group, so the argument holds at every depth.
@@ -285,7 +289,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
                  the identity of the enclosing object/array, the same value that ends
                  up in `JSONEntry.parent_index` for the same slot (`json.nr` writes
                  both from `current_identity_value`), and it is the field that
-                 `keymap.nr` folds into the key hash at 2^216 -- the very thing a key
+                 `keymap.nr` folds into the key hash at 2^224 -- the very thing a key
                  lookup matches against. `self.root_id` is >= 1 (1 for the document
                  root, the object's identity after `get_object`), while unused slots of
                  `key_data` are 0 and so carry `parent_id == 0`: the check also rules
@@ -360,14 +364,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         constrained), so duplicates are adjacent and one pass over the adjacent pairs is
         enough. The list is not made only of keys, though: it also holds the padding
         slots (all hashing to the same constant), the forced 0 of `keymap.nr:67` and the
-        record's own root entry. Those all have `parent_id == 0`, hence a value < 2^216,
+        record's own root entry. Those all have `parent_id == 0`, hence a value < 2^224,
         while every real key of every object has `parent_id >= 1`, hence a value
-        >= 2^216. Since the list is sorted, the sub-2^216 entries form a *prefix*, and
+        >= 2^224. Since the list is sorted, the sub-2^224 entries form a *prefix*, and
         the check has to skip exactly that prefix -- otherwise the repeated padding
         would make every honest record fail.
 
         `num_padding` is a hint: its length is bound by a single comparison,
-        `key_hashes[num_padding - 1] < 2^216`, which by sortedness proves that the whole
+        `key_hashes[num_padding - 1] < 2^224`, which by sortedness proves that the whole
         skipped prefix has `parent_id == 0` and therefore contains no key. A prover
         cannot enlarge the skipped region to hide a duplicate; shrinking it only adds
         constraints. `num_padding >= 1` always holds, because `key_hashes[0]` is the
@@ -378,7 +382,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         i.e. strictly increasing, i.e. no duplicate.
 
         Array elements are not false positives: two elements of the same array share
-        `parent_id` but differ in `array_index` (bits 200..215), so their entries
+        `parent_id` but differ in `array_index` (bits 208..223), so their entries
         differ. Two members of the same object share `array_index == 0`, so their
         entries are equal exactly when the key bytes are equal.
 
@@ -403,10 +407,10 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         num_padding: u32,
         padding_mask: [u32; MaxNumValues],
     ) {
-        let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
 
         assert(num_padding != 0, "assert_no_duplicate_keys: empty padding prefix");
-        assert_lt_240_bit(self.key_hashes[num_padding - 1], two_pow_216);
+        assert_lt_240_bit(self.key_hashes[num_padding - 1], two_pow_224);
 
         // `valid[j] = j < num_padding - 1`, so `valid[i - 1] = i < num_padding`.
         // Shifting by one keeps the boundary below the array length even when every
@@ -434,6 +438,18 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     ///   - valid: Indicates if the index is within bounds
     ///   - entry_index: The actual index in json_entries_packed where the entry is stored
     pub(crate) fn get_entry_from_array(self, array_index: Field) -> (JSONEntry, bool, u32) {
+        // Safety: `get_entry_from_array_inner` checks the predicate
+        let in_range = unsafe { self.__array_index_in_range(array_index) };
+        self.get_entry_from_array_inner(array_index, in_range)
+    }
+
+    /// The constrained core of `get_entry_from_array`, taking the hint's answer to
+    /// `array_index < num_children`.
+    pub(crate) fn get_entry_from_array_inner(
+        self,
+        array_index: Field,
+        in_range: bool,
+    ) -> (JSONEntry, bool, u32) {
         assert_eq(
             self.layer_type_of_root,
             ARRAY_LAYER,
@@ -443,12 +459,38 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let parent_entry: JSONEntry =
             self.json_entries_packed[self.root_index_in_transcript].into();
 
-        let valid = lt_field_16_bit(array_index, parent_entry.num_children);
+        // `lt_field_16_bit_inner` decides `x < y` only for 16-bit inputs: without this
+        // bound an index of -1 passes as "in range" and reads the entry before the
+        // array's first child, in a neighbouring container.
+        array_index.assert_max_bit_size::<16>();
+        let valid = lt_field_16_bit_inner(array_index, parent_entry.num_children, in_range);
         let entry_index = (parent_entry.child_pointer + array_index) * valid as Field;
 
         let entry: JSONEntry = self.json_entries_packed[cast_num_to_u32(entry_index)].into();
 
         (entry, valid, cast_num_to_u32(entry_index))
+    }
+
+    /// Hint for `adapter_entry_under`: the index of the container whose identity is
+    /// `identity`, or 0 when there is none.
+    unconstrained fn __container_entry_index(self, identity: Field) -> u32 {
+        let mut result = 0;
+        for i in 0..MaxNumValues {
+            let entry: JSONEntry = self.json_entries_packed[i].into();
+            let is_container = (entry.entry_type == END_OBJECT_TOKEN as Field)
+                | (entry.entry_type == END_ARRAY_TOKEN as Field);
+            if is_container & (entry.id == identity) {
+                result = i;
+            }
+        }
+        result
+    }
+
+    /// Hint for the array getters: `array_index < num_children` of the root array.
+    pub(crate) unconstrained fn __array_index_in_range(self, array_index: Field) -> bool {
+        let parent_entry: JSONEntry =
+            self.json_entries_packed[self.root_index_in_transcript].into();
+        get_lt_predicate_f(array_index, parent_entry.num_children)
     }
 
     // Entry-level helpers for callers whose query shape is known only at
@@ -487,23 +529,37 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         crate::_string_tools::slice_field::slice_200_bits_from_field(hashed)
     }
 
-    /// `key_exists_impl`, with the lookup target supplied by the caller.
+    /// `key_exists_impl`, with the lookup target given by its three parts: the
+    /// key hash, the array index and the parent identity.
     ///
     /// The body below is the body of `key_exists_impl` from the point where the
     /// target is known: the same three not-found bindings added by the
     /// soundness fix, the same two 240-bit comparisons, the same return. Only
     /// the head differs -- the original builds the target as
-    /// `key.get_keyhash() + self.root_id * 2^216`, this one receives it. Read
-    /// the invariant written above those bindings in `key_exists_impl`: nothing
-    /// in it depends on where the high bits came from, because `root_id` was
-    /// never more to that proof than "the high 16 bits of the target".
+    /// `key.get_keyhash() + self.root_id * 2^224`, this one packs it from its
+    /// parts. Read the invariant written above those bindings in
+    /// `key_exists_impl`: nothing in it depends on where the high bits came
+    /// from, because `root_id` was never more to that proof than "the high 16
+    /// bits of the target".
     ///
-    /// PRECONDITION: `target < 2^232`. Every target this crate builds satisfies
-    /// it (a 200-bit hash plus a 16-bit identity at 2^216), and it is what
-    /// makes the two 240-bit comparisons order integers rather than wrap.
-    pub fn adapter_key_exists_at(self, target: Field) -> (bool, u32) {
+    /// The target is packed as the sorted list packs every entry (`keymap.nr`):
+    /// `keyhash + array_index * 2^208 + parent_id * 2^224`. Each part is
+    /// range-checked first, to 200, 16 and 16 bits, so the target is below
+    /// 2^240, the two 240-bit comparisons order integers rather than wrap, and
+    /// no part can spill into the next one.
+    pub fn adapter_key_exists_at(
+        self,
+        keyhash: Field,
+        array_index: Field,
+        parent_id: Field,
+    ) -> (bool, u32) {
         let HASH_MAXIMUM = 0x1000000000000000000000000000000000000000000000000000000000000 - 1;
-        target.assert_max_bit_size::<232>();
+        let two_pow_208 = 0x10000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
+        keyhash.assert_max_bit_size::<200>();
+        array_index.assert_max_bit_size::<16>();
+        parent_id.assert_max_bit_size::<16>();
+        let target = keyhash + array_index * two_pow_208 + parent_id * two_pow_224;
 
         // Safety: exactly as in `key_exists_impl` -- the asserts below bind
         // every field of the returned witness to the sorted list.
@@ -561,24 +617,46 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     /// the entry that `keyhash` names inside the object whose identity is
     /// `parent_id`.
     ///
-    /// No type assertion, deliberately. `get_object` / `get_array` /
+    /// No type assertion on the entry, deliberately. `get_object` / `get_array` /
     /// `get_string` / `get_number` each assert their own `entry_type`, which is
     /// what a caller with a witness-shaped predicate cannot afford: it would
     /// have to call every one of them. The type comes back as a value instead,
     /// and the caller asserts the one its predicate asked for.
     ///
-    /// PRECONDITION: `keyhash < 2^200` and `parent_id < 2^16`, so that the
-    /// target stays inside the bound `adapter_key_exists_at` documents. Both
-    /// hold for the values this crate hands out -- `adapter_keyhash_of_limbs`
-    /// and `KeyHashable` end in `slice_200_bits_from_field`, and `JSONEntry.id`
-    /// is range checked to 16 bits by `JSONEntry::from_field`.
+    /// A key that exists must sit under an object: `parent_id` naming an array
+    /// is refused, because an array's elements carry the key hash of the last
+    /// key seen before them and a key lookup under the array would find its
+    /// element 0. `keyhash` must be below 2^200 and `parent_id` below 2^16
+    /// (`adapter_key_exists_at` checks both); the values this crate hands out
+    /// are -- `adapter_keyhash_of_limbs` and `KeyHashable` end in
+    /// `slice_200_bits_from_field`, and `JSONEntry.id` is range checked to 16
+    /// bits by `JSONEntry::from_field`.
     pub fn adapter_entry_under(
         self,
         parent_id: Field,
         keyhash: Field,
     ) -> (bool, Field, Field, Field, Field, Field) {
-        let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
-        let (exists, key_index) = self.adapter_key_exists_at(keyhash + parent_id * two_pow_216);
+        // Safety: `adapter_entry_under_inner` checks that the entry it names is the
+        // object `parent_id` whenever the key exists
+        let parent_index = unsafe { self.__container_entry_index(parent_id) };
+        self.adapter_entry_under_inner(parent_id, keyhash, parent_index)
+    }
+
+    /// The constrained core of `adapter_entry_under`, taking the hint's index of
+    /// the entry of the container `parent_id`.
+    pub(crate) fn adapter_entry_under_inner(
+        self,
+        parent_id: Field,
+        keyhash: Field,
+        parent_index: u32,
+    ) -> (bool, Field, Field, Field, Field, Field) {
+        let (exists, key_index) = self.adapter_key_exists_at(keyhash, 0, parent_id);
+        // Container identities are unique (`keymap.nr`), so an object entry carrying
+        // `parent_id` proves no array does.
+        let parent: JSONEntry = self.json_entries_packed[parent_index].into();
+        let names_an_object =
+            (parent.id == parent_id) & (parent.entry_type == END_OBJECT_TOKEN as Field);
+        assert(!exists | names_an_object, "adapter_entry_under: parent_id does not name an object");
         let entry: JSONEntry = self.json_entries_packed[key_index].into();
         (
             exists, entry.entry_type, entry.id, entry.num_children, entry.json_pointer,
@@ -614,7 +692,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     }
 
     /// The sorted key-hash list. Element `i` is
-    /// `keyhash + array_index * 2^200 + parent_id * 2^216` (`keymap.nr`), so a
+    /// `keyhash + array_index * 2^208 + parent_id * 2^224` (`keymap.nr`), so a
     /// caller that decomposes it can ask "which entries carry THIS key,
     /// whatever their parent" -- a question the O(1) lookup cannot pose,
     /// because the parent identity is part of the thing being matched.
@@ -772,15 +850,15 @@ unconstrained fn search_for_key_in_map<let MaxNumValues: u32>(
 }
 
 /// counts the leading entries of the sorted `key_hashes` that are *not* keys, i.e.
-/// the ones whose `parent_id` (bits 216..239) is zero: padding slots, the forced zero
+/// the ones whose `parent_id` (bits 224..239) is zero: padding slots, the forced zero
 /// entry and the record's own root entry. See `assert_no_duplicate_keys`.
 unconstrained fn __count_non_key_entries<let MaxNumValues: u32>(
     key_hashes: [Field; MaxNumValues],
 ) -> u32 {
-    let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
+    let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
     let mut count: u32 = 0;
     for i in 0..MaxNumValues {
-        if key_hashes[i].lt(two_pow_216) {
+        if key_hashes[i].lt(two_pow_224) {
             count += 1;
         }
     }

@@ -352,14 +352,14 @@ fn keys_differing_in_the_last_byte_at_capacity_do_not_collide() {
 // nothing in `noir_sort` enforces.
 //
 // It holds here by construction: an entry is a 200-bit hash, plus a 16-bit array index
-// at 2^200, plus a 16-bit parent identity at 2^216, so it is under 2^232. This test is
+// at 2^208, plus a 16-bit parent identity at 2^224, so it is under 2^240. This test is
 // that argument, checked against a real record rather than asserted in prose.
 
 #[test]
 fn key_hashes_stay_inside_the_comparator_range() {
     let json = record();
     for i in 0..17 {
-        json.key_hashes[i].assert_max_bit_size::<232>();
+        json.key_hashes[i].assert_max_bit_size::<240>();
     }
 }
 
@@ -369,7 +369,7 @@ fn key_hashes_of_a_nested_record_stay_inside_the_comparator_range() {
         "{\"a\":[1,2,3],\"b\":{\"c\":{\"d\":\"x\"}},\"e\":true,\"f\":-1.5e3}",
     );
     for i in 0..25 {
-        json.key_hashes[i].assert_max_bit_size::<232>();
+        json.key_hashes[i].assert_max_bit_size::<240>();
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::_comparison_tools::lt::lt_field_16_bit;
+use crate::_comparison_tools::lt::lt_field_16_bit_inner;
 use crate::enums::Layer::ARRAY_LAYER;
 use crate::enums::Token::STRING_TOKEN;
 use crate::getters::KeyHashable;
@@ -155,6 +155,18 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         self,
         array_index: Field,
     ) -> Option<BoundedVec<u8, StringBytes>> {
+        // Safety: `get_string_from_array_inner` checks the predicate
+        let in_range = unsafe { self.__array_index_in_range(array_index) };
+        self.get_string_from_array_inner(array_index, in_range)
+    }
+
+    /// The constrained core of `get_string_from_array`, taking the hint's answer to
+    /// `array_index < num_children`.
+    pub(crate) fn get_string_from_array_inner<let StringBytes: u32>(
+        self,
+        array_index: Field,
+        in_range: bool,
+    ) -> Option<BoundedVec<u8, StringBytes>> {
         assert_eq(
             self.layer_type_of_root,
             ARRAY_LAYER,
@@ -164,7 +176,11 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let parent_entry: JSONEntry =
             self.json_entries_packed[self.root_index_in_transcript].into();
 
-        let valid = lt_field_16_bit(array_index, parent_entry.num_children);
+        // `lt_field_16_bit_inner` decides `x < y` only for 16-bit inputs: without this
+        // bound an index of -1 passes as "in range" and reads the entry before the
+        // array's first child, in a neighbouring container.
+        array_index.assert_max_bit_size::<16>();
+        let valid = lt_field_16_bit_inner(array_index, parent_entry.num_children, in_range);
         let entry_index = (parent_entry.child_pointer + array_index) * valid as Field;
 
         let entry: JSONEntry = self.json_entries_packed[cast_num_to_u32(entry_index)].into();
@@ -195,6 +211,18 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         self,
         array_index: Field,
     ) -> BoundedVec<u8, StringBytes> {
+        // Safety: `get_string_from_array_unchecked_inner` checks the predicate
+        let in_range = unsafe { self.__array_index_in_range(array_index) };
+        self.get_string_from_array_unchecked_inner(array_index, in_range)
+    }
+
+    /// The constrained core of `get_string_from_array_unchecked`, taking the hint's
+    /// answer to `array_index < num_children`.
+    pub(crate) fn get_string_from_array_unchecked_inner<let StringBytes: u32>(
+        self,
+        array_index: Field,
+        in_range: bool,
+    ) -> BoundedVec<u8, StringBytes> {
         assert_eq(
             self.layer_type_of_root,
             ARRAY_LAYER,
@@ -204,7 +232,11 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let parent_entry: JSONEntry =
             self.json_entries_packed[self.root_index_in_transcript].into();
 
-        let valid = lt_field_16_bit(array_index, parent_entry.num_children);
+        // `lt_field_16_bit_inner` decides `x < y` only for 16-bit inputs: without this
+        // bound an index of -1 passes as "in range" and reads the entry before the
+        // array's first child, in a neighbouring container.
+        array_index.assert_max_bit_size::<16>();
+        let valid = lt_field_16_bit_inner(array_index, parent_entry.num_children, in_range);
         assert(valid, "array overflow");
         let entry_index = (parent_entry.child_pointer + array_index);
 

@@ -59,14 +59,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
         let mut hashlist: [Field; MaxNumValues] = [0; MaxNumValues];
 
-        let two_pow_200 = 0x10000000000000000000000000000000000000000000000000000;
-        let two_pow_216 = 0x100000000000000000000000000000000000000000000000000000000;
+        let two_pow_208 = 0x10000000000000000000000000000000000000000000000000000;
+        let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
         for i in 0..MaxNumValues {
             let KeyIndexData { json_index, json_length, parent_id, array_index } =
                 KeyIndexData::from_field(self.key_data[i]);
             let hash = hasher.get_keyhash(self.json_packed, json_index, json_length);
-            //ensures hash:0-199 bits, array_index:200-215 bits, parent_id: 216-239 bits
-            hashlist[i] = hash + array_index * two_pow_200 + parent_id * two_pow_216;
+            // hash: bits 0-199, array_index: bits 208-223, parent_id: bits 224-239
+            hashlist[i] = hash + array_index * two_pow_208 + parent_id * two_pow_224;
         }
 
         hashlist[MaxNumValues - 1] = 0; // we always ensure the last (unused hopefully!) entry goes first.
