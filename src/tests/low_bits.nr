@@ -17,6 +17,12 @@ fn low_bits_unique_zero_split_as_the_modulus_with_a_borrow() {
     let _ = slice_200_bits_from_field_inner(0, PLO_200_felt, PHI_54_felt, true);
 }
 
+// A split of 5 that adds up to 6: every bound holds, and only the recomposition refuses it.
+#[test(should_fail_with = "slice_200_bits_from_field: the split does not recompose its input")]
+fn low_bits_unique_split_of_another_value() {
+    let _ = slice_200_bits_from_field_inner(5, 6, 0, false);
+}
+
 #[test]
 fn low_bits_unique_accepted() {
     let two_pow_200 = 0x100000000000000000000000000000000000000000000000000;

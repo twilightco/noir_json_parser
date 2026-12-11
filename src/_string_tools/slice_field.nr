@@ -79,7 +79,10 @@ pub(crate) fn slice_200_bits_from_field_inner(
     borrow: bool,
 ) -> Field {
     // checks that lo and hi are the correct slices of f
-    assert(hi * TWO_POW_200 + lo == f);
+    assert(
+        hi * TWO_POW_200 + lo == f,
+        "slice_200_bits_from_field: the split does not recompose its input",
+    );
     // checks that lo and hi are the correct bit sizes
     lo.assert_max_bit_size::<200>();
     hi.assert_max_bit_size::<56>();
