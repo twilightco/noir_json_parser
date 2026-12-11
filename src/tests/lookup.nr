@@ -59,6 +59,32 @@ fn lookup_target_checked_forged_not_found_witness() {
     let _ = json.adapter_key_exists_at_inner(keyhash, 0, root_id, forged);
 }
 
+// Key `b` exists; the witness says it does not and names the entries on either side of
+// it, two apart, so the target falls strictly between their values.
+#[test(should_fail_with = "key_exists: not-found witness entries are not adjacent")]
+fn lookup_target_checked_forged_non_adjacent_witness() {
+    let json: JSON<32, 5, 32, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"b\":2,\"c\":3}");
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let root_id = 1;
+    let target = keyhash + root_id * 0x100000000000000000000000000000000000000000000000000000000;
+    let key_hashes = json.adapter_key_hashes();
+    let mut b_index = 0;
+    for i in 0..8 {
+        if key_hashes[i] == target {
+            b_index = i;
+        }
+    }
+    assert((b_index != 0) & (b_index != 7), "the test needs `b` between two entries");
+    let forged = KeySearchResult {
+        found: false,
+        target_lt_smallest_entry: false,
+        target_gt_largest_entry: false,
+        lhs_index: b_index - 1,
+        rhs_index: b_index + 1,
+    };
+    let _ = json.adapter_key_exists_at_inner(keyhash, 0, root_id, forged);
+}
+
 global HIGH_IDENTITY_LENGTH: u32 = 784;
 
 /// {"p":[255 empty arrays],"o":{"k":1}}: the root is identity 1, `p` identity 2, the
