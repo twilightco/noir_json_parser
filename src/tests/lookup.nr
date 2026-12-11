@@ -1,8 +1,9 @@
 //! A lookup target packs a 200-bit hash, a 16-bit array index and a 16-bit parent
 //! identity, each range-checked, so a lookup under a container of identity 256 or more
 //! succeeds; and a key lookup under an array is refused.
-use crate::getters::{KeyHashable, KeySearchResult, search_for_key_in_map};
+use crate::getters::{KeyHashable, search_for_key_in_map};
 use crate::json::JSON;
+use crate::KeySearchResult;
 
 // {"b":[5,6]}: element 0 of the array carries the key hash of `b`, the last key seen.
 #[test(should_fail_with = "adapter_entry_under: parent_id does not name an object")]

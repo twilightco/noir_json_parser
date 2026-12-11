@@ -15,6 +15,9 @@ use crate::keymap::KeyIndexData;
 use crate::utils::cast_num_to_u32;
 
 /// records data used to reason about whether a key exists in a json blob
+///
+/// The fields are public so that a caller can build a forged witness and check
+/// that `adapter_key_exists_at_inner` or `adapter_entry_under_inner` refuses it.
 pub struct KeySearchResult {
     pub found: bool, // does the key exist?
     pub target_lt_smallest_entry: bool, // is the target keyhash smaller than the smallest keyhash in self.key_hashes?
@@ -529,24 +532,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         crate::_string_tools::slice_field::slice_200_bits_from_field(hashed)
     }
 
-    /// `key_exists_impl`, with the lookup target given by its three parts: the
-    /// key hash, the array index and the parent identity.
-    ///
-    /// The body below is the body of `key_exists_impl` from the point where the
-    /// target is known: the same three not-found bindings added by the
-    /// soundness fix, the same two 240-bit comparisons, the same return. Only
-    /// the head differs -- the original builds the target as
-    /// `key.get_keyhash() + self.root_id * 2^224`, this one packs it from its
-    /// parts. Read the invariant written above those bindings in
-    /// `key_exists_impl`: nothing in it depends on where the high bits came
-    /// from, because `root_id` was never more to that proof than "the high 16
-    /// bits of the target".
-    ///
-    /// The target is packed as the sorted list packs every entry (`keymap.nr`):
-    /// `keyhash + array_index * 2^208 + parent_id * 2^224`. Each part is
-    /// range-checked first, to 200, 16 and 16 bits, so the target is below
-    /// 2^240, the two 240-bit comparisons order integers rather than wrap, and
-    /// no part can spill into the next one.
+    /// Whether the key `keyhash` sits at `array_index` under the container
+    /// `parent_id`, and its index in the sorted list: the key search hint, then
+    /// `adapter_key_exists_at_inner`, which constrains the answer.
     ///
     /// Under an array identity the lookup matches the elements, and each element
     /// carries the key hash of the last key seen before it: `(keyhash, 0, array_id)`
@@ -571,6 +559,21 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
     /// The constrained core of `adapter_key_exists_at`, taking the witness of the
     /// key search: whatever the witness says, the answer is true.
+    ///
+    /// The body is the body of `key_exists_impl` from the point where the target
+    /// is known: the same three not-found bindings, the same two 240-bit
+    /// comparisons, the same return. Only the head differs -- `key_exists_impl`
+    /// builds the target as `key.get_keyhash() + self.root_id * 2^224`, this one
+    /// packs it from its parts. Read the invariant written above those bindings in
+    /// `key_exists_impl`: nothing in it depends on where the high bits came from,
+    /// because `root_id` was never more to that proof than "the high 16 bits of
+    /// the target".
+    ///
+    /// The target is packed as the sorted list packs every entry (`keymap.nr`):
+    /// `keyhash + array_index * 2^208 + parent_id * 2^224`. Each part is
+    /// range-checked first, to 200, 16 and 16 bits, so the target is below 2^240,
+    /// the two 240-bit comparisons order integers rather than wrap, and no part can
+    /// spill into the next one.
     pub fn adapter_key_exists_at_inner(
         self,
         keyhash: Field,
@@ -673,7 +676,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
     /// The constrained core of `adapter_entry_under`, taking the key search witness
     /// and the hint's index of the entry of the container `parent_id`.
-    pub(crate) fn adapter_entry_under_inner(
+    pub fn adapter_entry_under_inner(
         self,
         parent_id: Field,
         keyhash: Field,
