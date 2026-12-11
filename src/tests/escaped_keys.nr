@@ -56,6 +56,14 @@ fn escaped_key_refused_replacement_character_and_invalid_utf8() {
     ]);
 }
 
+// {"a":1, "\xff" \n :2}: whitespace between a key and its colon
+#[test(should_fail_with = "an object key holds an escape sequence or a non-ASCII byte")]
+fn escaped_key_refused_whitespace_before_the_colon() {
+    let _: Record = JSON::parse_json([
+        123, 34, 97, 34, 58, 49, 44, 32, 34, 255, 34, 32, 10, 32, 58, 50, 125,
+    ]);
+}
+
 // {"a":"\u0061"}
 #[test]
 fn escaped_key_refused_accepted() {
