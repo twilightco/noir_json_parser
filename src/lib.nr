@@ -23,7 +23,7 @@ use json::JSON;
 // Re-export public API types whose implementation modules remain private.
 pub use enums::Layer::{ARRAY_LAYER, OBJECT_LAYER};
 pub use get_literal::JSONLiteral;
-pub use getters::KeyHashable;
+pub use getters::{KeyHashable, KeySearchResult};
 pub use json::{JSON as JSONGeneric, JSONValue};
 
 // ## Sizing a `JSON` type
@@ -77,3 +77,4 @@ pub type JSON16kb = JSON<16384, 532, 2048, 1025, 2>;
 mod conformance;
 mod mutations;
 mod soundness_fix;
+mod tests;

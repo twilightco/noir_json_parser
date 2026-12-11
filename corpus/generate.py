@@ -49,6 +49,8 @@ OPAQUE_UTF8 = "opaque-utf8"
 DUPLICATE_KEYS = "duplicate-keys"
 KEY_CAPACITY = "key-capacity"
 NESTING_DEPTH = "nesting-depth"
+ESCAPED_KEY = "escaped-key"
+NON_ASCII_KEY = "non-ascii-key"
 
 DEVIATIONS = {
     SCALAR_ROOT: "the root must be an object or an array",
@@ -56,6 +58,8 @@ DEVIATIONS = {
     DUPLICATE_KEYS: "parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's",
     KEY_CAPACITY: "a key is bounded by MaxKeyFields * 31, which is 62 bytes by default",
     NESTING_DEPTH: "the context stack holds 32 levels",
+    ESCAPED_KEY: "a key holding a backslash is refused; two spellings of one key could otherwise coexist",
+    NON_ASCII_KEY: "a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one",
 }
 
 MAX_KEY_BYTES = 62
@@ -112,6 +116,37 @@ def _walk(value, depth=0):
     return depth, 0
 
 
+def _key_bytes_refused(raw):
+    """(escaped, non_ascii): whether a string followed by `:` -- an object key -- holds
+    a backslash, and whether one holds a byte >= 0x80.
+
+    Only called on documents the reference accepts once high bytes are mapped to `z`,
+    so every `"` outside a string opens one, every string closes, and every high byte
+    sits inside a string."""
+    escaped_key, non_ascii_key = False, False
+    i, n = 0, len(raw)
+    while i < n:
+        if raw[i] != ord('"'):
+            i += 1
+            continue
+        j, escaped, non_ascii = i + 1, False, False
+        while raw[j] != ord('"'):
+            if raw[j] == ord("\\"):
+                escaped = True
+                j += 1
+            elif raw[j] >= 0x80:
+                non_ascii = True
+            j += 1
+        k = j + 1
+        while k < n and raw[k] in b" \t\r\n":
+            k += 1
+        if k < n and raw[k] == ord(":"):
+            escaped_key |= escaped
+            non_ascii_key |= non_ascii
+        i = j + 1
+    return escaped_key, non_ascii_key
+
+
 def classify(raw):
     """What this parser must do with these bytes, and every reason it differs.
 
@@ -140,6 +175,13 @@ def classify(raw):
                 expect = False
             if depth > MAX_DEPTH:
                 devs.append(NESTING_DEPTH)
+                expect = False
+            escaped_key, non_ascii_key = _key_bytes_refused(raw)
+            if escaped_key:
+                devs.append(ESCAPED_KEY)
+                expect = False
+            if non_ascii_key:
+                devs.append(NON_ASCII_KEY)
                 expect = False
     if model_dup or text_dup:
         devs.append(DUPLICATE_KEYS)

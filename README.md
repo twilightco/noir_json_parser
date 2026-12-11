@@ -26,8 +26,8 @@ Developed and tested against `nargo` 1.0.0-beta.26.
 Three things it deliberately does **not** assert. Read these before relying on the
 library — each one is a decision, and each one is somebody's job further up.
 
-**It does not assert the bytes are text.** Bytes ≥ 0x80 are opaque inside strings and
-keys: an overlong encoding, a truncated sequence or a lone surrogate all parse, and
+**It does not assert the bytes are text.** Bytes ≥ 0x80 are opaque inside string
+values: an overlong encoding, a truncated sequence or a lone surrogate all parse, and
 `get_string` hands back the raw bytes. The circuit attests bytes and JSON structure, not
 UTF-8. This is on purpose. In the setting this fork exists for, the bytes arrive over TLS
 and the prover cannot choose them, so malformed UTF-8 is not an attack — it is a question
@@ -37,6 +37,10 @@ it on the values you actually compare.
 
 **It does not assert keys are unique.** `{"a":1,"a":2}` parses. `assert_no_duplicate_keys`
 exists, is sound and is cheap, but it is a method you call — not part of `parse_json`.
+It compares keys byte for byte, so `parse_json` refuses any key with a second spelling:
+a key holding a backslash (`"a\u0041"`, `"a\nb"`) or a byte ≥ 0x80 fails with
+`an object key holds an escape sequence or a non-ASCII byte`. Escapes and bytes ≥ 0x80
+still parse inside values.
 
 **It does not assert a string has been decoded.** `get_string` replaces seven escape
 sequences (`\"` `\\` `\b` `\f` `\n` `\r` `\t`). `\/` and `\uXXXX` are validated as syntax

@@ -156,13 +156,34 @@ impl JSONEntry {
     pub(crate) fn extract_entry_type_id_and_parent_index_from_field(
         f: Field,
     ) -> (Field, Field, Field) {
-        // Safety: we check all the outputs are in the correct range and we can construct the input from the outputs of the decomposition
+        // Safety: `extract_entry_type_id_and_parent_index_inner` range-checks every output
+        // and recomposes the input from them
         let (id, parent_index, mid, entry_type) =
             unsafe { JSONEntry::__extract_entry_type_id_and_parent_index_from_field(f) };
+        JSONEntry::extract_entry_type_id_and_parent_index_inner(
+            f,
+            id,
+            parent_index,
+            mid,
+            entry_type,
+        )
+    }
+
+    /// The constrained core of `extract_entry_type_id_and_parent_index_from_field`,
+    /// taking the hint's `(id, parent_index, mid, entry_type)`.
+    pub(crate) fn extract_entry_type_id_and_parent_index_inner(
+        f: Field,
+        id: Field,
+        parent_index: Field,
+        mid: Field,
+        entry_type: Field,
+    ) -> (Field, Field, Field) {
         id.assert_max_bit_size::<16>(); // 1.5
         parent_index.assert_max_bit_size::<16>(); // 1.5
         entry_type.assert_max_bit_size::<16>(); // 1.5
-        mid.assert_max_bit_size::<136>(); // 5.5
+        // `mid` sits at bit 32, so 120 bits end it at bit 152, where the type starts; a
+        // wider bound would let part of the type move into `mid`.
+        mid.assert_max_bit_size::<120>(); // 5.5
         assert(
             id
                 + parent_index * 0x10000

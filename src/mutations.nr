@@ -16,17 +16,20 @@
 //!      shape of the attack: the prover controls those arrays, the constraints are
 //!      what pin them to the bytes.
 //!
-//!   2. **Re-implement the constrained core with the hint forced to a lie.** For a
-//!      pure arithmetic gadget (`lte_field_240_bit` and friends) the hint is a local,
-//!      so a few lines reproduce the gadget with the hint replaced by a false value.
-//!      Where the pre-fix version accepted the lie, the old algebra is kept next to
-//!      the new one and pinned by a test, so a regression is loud.
+//!   2. **Call the constrained core with the hint's output forced to a lie.** A
+//!      pure arithmetic gadget (`lte_field_240_bit`, `lt_field_16_bit`) is a wrapper
+//!      that runs its hint and hands the predicate to a core, so a test calls the core
+//!      with a false predicate. The test runs the library's own constraint, so putting
+//!      the pre-fix algebra back in the core turns it red.
 //!
 //! What this file cannot do is mutate a hint *in place* inside `parse_json`: an attack
 //! on the tokenizer or on the key search needs a patched build of the library, driven
 //! from outside the test suite. Where an invariant cannot be reached from here, the
 //! comment above the constraint that holds it says so.
-use crate::_comparison_tools::lt::{lt_field_16_bit, lte_field_240_bit};
+use crate::_comparison_tools::lt::{
+    lt_field_16_bit, lt_field_16_bit_inner, lte_field_240_bit, lte_field_240_bit_inner,
+};
+use crate::enums::Token::END_OBJECT_TOKEN;
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 
@@ -79,6 +82,97 @@ fn honest_record_has_exactly_one_root() {
     let mut json = record();
     json.set_root_entry();
     json.set_root_entry();
+}
+
+// ---------------------------------------------------------------------------------
+// container identities
+// ---------------------------------------------------------------------------------
+//
+// `compute_keyhash_and_sort_json_entries` maps each container identity to the entry of
+// that container, so that a child pointer lands on its parent. Two containers sharing an
+// identity, or one taking the last slot, which stands for "no container", would hang one
+// container's children on another. After a parse, `unsorted_json_entries_packed` holds
+// the entries as they went into the sort, so a test puts them back, corrupts one and
+// sorts again.
+
+// {"a":{},"b":{}}: the root is identity 1, `a` identity 2, `b` identity 3
+type Containers = JSON<16, 4, 16, 8, 2>;
+
+/// The parsed record with its entries back in their pre-sort order, and the pre-sort
+/// index of the object whose identity is `id`.
+fn unsorted_containers(id: Field) -> (Containers, u32) {
+    let mut json: Containers = JSON::parse_json_from_string("{\"a\":{},\"b\":{}}");
+    json.json_entries_packed = json.unsorted_json_entries_packed;
+    let mut index = 8;
+    for i in 0..8 {
+        let entry: JSONEntry = json.json_entries_packed[i].into();
+        if (entry.entry_type == END_OBJECT_TOKEN as Field) & (entry.id == id) {
+            index = i;
+        }
+    }
+    assert(index != 8, "test setup: no object with that identity");
+    (json, index)
+}
+
+fn set_identity(mut json: Containers, index: u32, id: Field) -> Containers {
+    let mut entry: JSONEntry = json.json_entries_packed[index].into();
+    entry.id = id;
+    json.json_entries_packed[index] = JSONEntryPacked { value: entry.to_field() };
+    json
+}
+
+/// The mutation: give `b` the identity of `a`.
+#[test(should_fail_with = "container identities must be unique")]
+fn mutate_two_containers_sharing_an_identity_is_rejected() {
+    let (json, b) = unsorted_containers(3);
+    let mut json = set_identity(json, b, 2);
+    json.compute_keyhash_and_sort_json_entries();
+}
+
+/// The mutation: give `b` the identity of the last slot.
+#[test(should_fail_with = "container identity exceeds MaxNumValues")]
+fn mutate_container_identity_in_the_reserved_slot_is_rejected() {
+    let (json, b) = unsorted_containers(3);
+    let mut json = set_identity(json, b, 7);
+    json.compute_keyhash_and_sort_json_entries();
+}
+
+/// ...and the honest entries, sorted again, come out as the parse left them.
+#[test]
+fn honest_containers_sort_again_to_the_same_entries() {
+    let parsed: Containers = JSON::parse_json_from_string("{\"a\":{},\"b\":{}}");
+    let (mut json, _) = unsorted_containers(3);
+    json.compute_keyhash_and_sort_json_entries();
+    assert(json.json_entries_packed == parsed.json_entries_packed);
+    assert(json.key_hashes == parsed.key_hashes);
+}
+
+// ---------------------------------------------------------------------------------
+// the keys at the root
+// ---------------------------------------------------------------------------------
+//
+// `get_keys_at_root` takes the indices of the root's keys from a hint that reads
+// `unsorted_json_entries_packed`, and checks each against `key_data`, which the key
+// hashes were computed from. Moving a nested key under the root in the hint's input,
+// and a root key out of it, makes the hint return the nested key in its place.
+
+/// The mutation: the hint returns `k`, a key of the object `o`, as a key of the root.
+#[test(should_fail_with = "get_keys_at_root: returned key does not belong to the root object")]
+fn mutate_nested_key_returned_at_the_root_is_rejected() {
+    // {"a":1,"o":{"k":2}}: the root is identity 1, `o` identity 2
+    let mut json: JSON<32, 5, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"o\":{\"k\":2}}");
+    for i in 0..8 {
+        let mut entry: JSONEntry = json.unsorted_json_entries_packed[i].into();
+        let is_value = (json.unsorted_json_entries_packed[i].value != 0)
+            & (entry.entry_type != END_OBJECT_TOKEN as Field);
+        if is_value & (entry.parent_index == 1) {
+            entry.parent_index = 3; // `a` leaves the root
+        } else if is_value & (entry.parent_index == 2) {
+            entry.parent_index = 1; // `k` joins it
+        }
+        json.unsorted_json_entries_packed[i] = JSONEntryPacked { value: entry.to_field() };
+    }
+    let _: BoundedVec<BoundedVec<u8, 1>, 2> = json.get_keys_at_root();
 }
 
 // ---------------------------------------------------------------------------------
@@ -153,62 +247,37 @@ fn honest_record_has_no_duplicate_keys() {
 //
 // `noir_sort` is handed `lte_field_240_bit` as its comparator, so the ordering of
 // `key_hashes` -- which is what makes the binary-search-free key lookup sound -- rests
-// on this range check and nothing else. The hint is a local, so a lie is easy to
-// express here.
-
-/// `lte_field_240_bit` with the predicate supplied instead of hinted.
-fn lte_240_with_forced_predicate(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - delta + predicate as Field - 1;
-    lt_parameter.assert_max_bit_size::<240>();
-    predicate
-}
-
-/// The same gadget with the algebra as it stood before the fix: the false branch
-/// evaluated `x - y + 1` rather than `x - y - 1`, which is off by two.
-fn lte_240_with_the_old_algebra(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - predicate as Field - delta + 1;
-    lt_parameter.assert_max_bit_size::<240>();
-    predicate
-}
+// on this range check and nothing else. The core takes the predicate, so a lie is easy
+// to express here.
 
 /// The lie: claim `x > y` for two adjacent values. The corrected false branch is
 /// `x - y - 1 = -2`, which is not a 240-bit number.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_adjacent_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(5, 6, false);
+    let _ = lte_field_240_bit_inner(5, 6, false);
 }
 
 /// The same lie one step further apart, to show the branch is not accidentally tight.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_distant_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(5, 500, false);
+    let _ = lte_field_240_bit_inner(5, 500, false);
 }
 
 /// The lie in the other direction: claim `x <= y` when `x > y`.
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_less_or_equal_when_greater_is_rejected() {
-    let _ = lte_240_with_forced_predicate(6, 5, true);
+    let _ = lte_field_240_bit_inner(6, 5, true);
 }
 
 /// Equality is the boundary the sort leans on: `x <= x` must hold, and `x > x` must not.
 #[test]
 fn lte_240_accepts_equality() {
-    assert(lte_240_with_forced_predicate(7, 7, true));
+    assert(lte_field_240_bit_inner(7, 7, true));
 }
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lte_240_claiming_greater_on_equal_values_is_rejected() {
-    let _ = lte_240_with_forced_predicate(7, 7, false);
-}
-
-/// What the fix was for: the old algebra evaluated `x - y + 1`, which is *zero* when
-/// `y == x + 1` -- so a prover could claim `x > y` for any two adjacent hashes and the
-/// range check passed. This test fails the day someone puts the old expression back.
-#[test]
-fn the_old_algebra_accepted_a_lie_about_adjacent_values() {
-    assert(lte_240_with_the_old_algebra(5, 6, false) == false);
+    let _ = lte_field_240_bit_inner(7, 7, false);
 }
 
 /// The honest comparator still answers correctly across the boundary.
@@ -220,23 +289,17 @@ fn lte_240_is_correct_around_the_boundary() {
     assert(lte_field_240_bit(0, 0));
 }
 
-/// `lt_field_16_bit` guards every array index against `num_children`; its algebra was
-/// already right, and this pins it.
-fn lt_16_with_forced_predicate(x: Field, y: Field, predicate: bool) -> bool {
-    let delta = y - x;
-    let lt_parameter = 2 * (predicate as Field) * delta - predicate as Field - delta;
-    lt_parameter.assert_max_bit_size::<16>();
-    predicate
-}
+// `lt_field_16_bit` guards every array index against `num_children`; its algebra was
+// already right, and these rows pin it in its core.
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lt_16_claiming_less_when_equal_is_rejected() {
-    let _ = lt_16_with_forced_predicate(4, 4, true);
+    let _ = lt_field_16_bit_inner(4, 4, true);
 }
 
-#[test(should_fail)]
+#[test(should_fail_with = "call to assert_max_bit_size")]
 fn mutate_lt_16_claiming_not_less_when_less_is_rejected() {
-    let _ = lt_16_with_forced_predicate(3, 4, false);
+    let _ = lt_field_16_bit_inner(3, 4, false);
 }
 
 #[test]
@@ -352,14 +415,14 @@ fn keys_differing_in_the_last_byte_at_capacity_do_not_collide() {
 // nothing in `noir_sort` enforces.
 //
 // It holds here by construction: an entry is a 200-bit hash, plus a 16-bit array index
-// at 2^200, plus a 16-bit parent identity at 2^216, so it is under 2^232. This test is
+// at 2^208, plus a 16-bit parent identity at 2^224, so it is under 2^240. This test is
 // that argument, checked against a real record rather than asserted in prose.
 
 #[test]
 fn key_hashes_stay_inside_the_comparator_range() {
     let json = record();
     for i in 0..17 {
-        json.key_hashes[i].assert_max_bit_size::<232>();
+        json.key_hashes[i].assert_max_bit_size::<240>();
     }
 }
 
@@ -369,7 +432,7 @@ fn key_hashes_of_a_nested_record_stay_inside_the_comparator_range() {
         "{\"a\":[1,2,3],\"b\":{\"c\":{\"d\":\"x\"}},\"e\":true,\"f\":-1.5e3}",
     );
     for i in 0..25 {
-        json.key_hashes[i].assert_max_bit_size::<232>();
+        json.key_hashes[i].assert_max_bit_size::<240>();
     }
 }
 

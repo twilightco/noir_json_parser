@@ -1398,8 +1398,11 @@ fn accept_esc_four_backslashes() {
     ]);
 }
 
-#[test]
-fn accept_esc_in_key() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_esc_in_key() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 92, 110, 98, 34, 58, 49, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -1422,8 +1425,11 @@ fn reject_esc_bad_in_key() {
     ]);
 }
 
-#[test]
-fn accept_esc_u_in_key() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_esc_u_in_key() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 92, 117, 48, 48, 52, 49, 34, 58, 49, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -1590,8 +1596,11 @@ fn accept_utf8_four_byte() {
     ]);
 }
 
-#[test]
-fn accept_utf8_in_key() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_utf8_in_key() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 49, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -1827,8 +1836,12 @@ fn reject_fuzz_0003() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0004() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0004() {
     let _: Case = JSON::parse_json([
         123, 34, 98, 98, 34, 58, 123, 34, 98, 98, 34, 58, 123, 34, 195, 169, 34, 58, 116, 114, 117,
         101, 44, 34, 92, 110, 34, 58, 34, 34, 125, 44, 34, 195, 169, 34, 58, 123, 34, 119, 105, 116,
@@ -1865,8 +1878,11 @@ fn reject_fuzz_0007() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0008() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0008() {
     let _: Case = JSON::parse_json([
         123, 34, 119, 105, 116, 104, 32, 115, 112, 97, 99, 101, 34, 58, 49, 101, 51, 44, 34, 97, 34,
         58, 123, 34, 92, 110, 34, 58, 116, 114, 117, 101, 125, 44, 34, 98, 98, 34, 58, 91, 91, 48,
@@ -1917,8 +1933,11 @@ fn reject_fuzz_0011() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0012() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0012() {
     let _: Case = JSON::parse_json([
         123, 34, 98, 98, 34, 58, 45, 48, 46, 53, 44, 34, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -1942,8 +1961,11 @@ fn reject_fuzz_0013() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0014() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0014() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 123, 125, 44, 34, 119, 105, 116, 104, 32, 115, 112, 97, 99, 101,
         34, 58, 102, 97, 108, 115, 101, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -1994,8 +2016,11 @@ fn reject_fuzz_0017() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0019() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0019() {
     let _: Case = JSON::parse_json([
         123, 34, 99, 99, 99, 34, 58, 45, 48, 46, 53, 44, 34, 92, 110, 91, 34, 58, 49, 101, 51, 125,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2006,11 +2031,12 @@ fn accept_fuzz_0019() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0020() {
+#[test(should_fail)]
+fn reject_fuzz_0020() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 91, 91, 49, 101, 51, 93, 44, 91, 49, 101, 51, 93, 93, 44, 34, 97,
         34, 58, 34, 92, 117, 48, 48, 52, 49, 34, 44, 34, 97, 34, 58, 34, 195, 169, 34, 44, 34, 92,
@@ -2021,8 +2047,11 @@ fn accept_fuzz_0020() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0021() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0021() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 116, 114, 117, 101, 44, 34, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 56, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -2034,8 +2063,11 @@ fn accept_fuzz_0021() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0022() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0022() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 102, 97, 108, 115, 101, 44, 34, 99, 99, 99, 34, 58, 91, 123, 125,
         44, 49, 101, 51, 93, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2187,8 +2219,11 @@ fn reject_fuzz_0039() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0040() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0040() {
     let _: Case = JSON::parse_json([
         123, 34, 98, 98, 34, 58, 123, 125, 44, 34, 119, 105, 116, 104, 32, 115, 112, 97, 99, 101,
         34, 58, 49, 44, 34, 195, 169, 34, 58, 123, 125, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2214,11 +2249,12 @@ fn reject_fuzz_0042() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0044() {
+#[test(should_fail)]
+fn reject_fuzz_0044() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 34, 58, 49, 101, 51, 44, 34, 195, 169, 34, 58, 91, 45, 49, 44, 102, 97, 108,
         115, 101, 44, 48, 93, 44, 34, 97, 34, 58, 34, 92, 110, 34, 125, 32, 32, 32, 32, 32, 32, 32,
@@ -2242,8 +2278,11 @@ fn accept_fuzz_0045() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0046() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0046() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 123, 125, 44, 34, 97, 34, 58, 34, 92, 117, 48, 48, 52, 49, 34,
         125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2294,8 +2333,11 @@ fn reject_fuzz_0049() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0050() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0050() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 91, 123, 34, 92, 110, 34, 58, 49, 125, 93, 125, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2306,8 +2348,11 @@ fn accept_fuzz_0050() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0052() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0052() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 123, 125, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2330,11 +2375,12 @@ fn reject_fuzz_0053() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0054() {
+#[test(should_fail)]
+fn reject_fuzz_0054() {
     let _: Case = JSON::parse_json([
         123, 34, 99, 99, 99, 34, 58, 49, 46, 53, 44, 34, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -2362,11 +2408,12 @@ fn reject_fuzz_0055() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0056() {
+#[test(should_fail)]
+fn reject_fuzz_0056() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 34, 58, 49, 101, 51, 44, 34, 97, 34, 58, 123, 125, 44, 34, 92, 110, 34, 58, 91,
         123, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -2378,8 +2425,11 @@ fn accept_fuzz_0056() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0057() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0057() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 34, 92, 117, 48, 48, 52, 57, 49, 34, 125, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2390,8 +2440,11 @@ fn accept_fuzz_0057() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0058() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0058() {
     let _: Case = JSON::parse_json([
         91, 123, 34, 92, 110, 34, 58, 123, 34, 92, 110, 34, 58, 45, 49, 44, 34, 119, 105, 116, 104,
         32, 115, 112, 97, 99, 101, 34, 58, 45, 49, 125, 44, 34, 98, 98, 34, 58, 116, 114, 117, 101,
@@ -2478,8 +2531,11 @@ fn reject_fuzz_0065() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0066() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0066() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 123, 34, 97, 34, 58, 116, 114, 117, 101, 125, 44, 34, 98, 98, 34,
         58, 91, 34, 115, 34, 93, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2514,11 +2570,12 @@ fn reject_fuzz_0071() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0072() {
+#[test(should_fail)]
+fn reject_fuzz_0072() {
     let _: Case = JSON::parse_json([
         123, 34, 99, 99, 99, 34, 58, 49, 46, 53, 44, 34, 195, 169, 34, 58, 123, 125, 44, 34, 99, 99,
         99, 34, 58, 123, 125, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2542,8 +2599,11 @@ fn accept_fuzz_0076() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0078() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0078() {
     let _: Case = JSON::parse_json([
         123, 34, 119, 105, 116, 104, 32, 115, 112, 97, 99, 101, 34, 58, 91, 49, 46, 53, 44, 91, 34,
         92, 117, 48, 48, 52, 49, 34, 44, 34, 92, 110, 34, 44, 34, 115, 34, 93, 93, 44, 34, 107, 107,
@@ -2555,8 +2615,11 @@ fn accept_fuzz_0078() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0079() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0079() {
     let _: Case = JSON::parse_json([
         123, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -2568,11 +2631,13 @@ fn accept_fuzz_0079() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0080() {
+#[test(should_fail)]
+fn reject_fuzz_0080() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 116, 114, 117, 101, 44, 34, 119, 105, 116, 104, 32, 115, 112, 97,
         99, 101, 34, 58, 123, 34, 92, 110, 34, 58, 34, 34, 44, 34, 119, 105, 116, 104, 32, 115, 112,
@@ -2611,8 +2676,11 @@ fn reject_fuzz_0083() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0084() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0084() {
     let _: Case = JSON::parse_json([
         123, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 34, 58, 91, 91,
@@ -2624,8 +2692,11 @@ fn accept_fuzz_0084() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0085() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0085() {
     let _: Case = JSON::parse_json([
         123, 34, 45, 92, 110, 34, 58, 48, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2722,8 +2793,12 @@ fn accept_fuzz_0096() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0097() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0097() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 123, 34, 195, 169, 34, 58, 91, 34, 34, 44, 49, 101, 51, 44, 34,
         34, 93, 125, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2734,8 +2809,11 @@ fn accept_fuzz_0097() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0098() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0098() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 116, 114, 117, 101, 44, 34, 97, 34, 58, 45, 48, 46, 53, 125, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2758,8 +2836,11 @@ fn reject_fuzz_0099() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0100() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0100() {
     let _: Case = JSON::parse_json([
         123, 34, 98, 98, 34, 58, 34, 115, 34, 44, 34, 195, 169, 34, 58, 34, 195, 169, 34, 44, 34,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -2843,8 +2924,12 @@ fn reject_fuzz_0109() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0110() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0110() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 34, 58, 91, 102, 97, 108, 115, 101, 44, 48, 93, 44, 34, 195, 169, 34, 58, 91,
         34, 92, 110, 34, 44, 48, 93, 44, 34, 99, 99, 99, 34, 58, 123, 34, 99, 99, 99, 34, 58, 123,
@@ -2907,8 +2992,12 @@ fn reject_fuzz_0117() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0118() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0118() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 48, 44, 34, 99, 99, 99, 34, 58, 91, 93, 44, 34, 195, 169, 34, 58,
         34, 195, 169, 34, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2931,8 +3020,11 @@ fn reject_fuzz_0119() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0120() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0120() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 91, 93, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
         32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -2982,8 +3074,12 @@ fn reject_fuzz_0125() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0126() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0126() {
     let _: Case = JSON::parse_json([
         123, 34, 99, 99, 99, 34, 58, 91, 49, 46, 53, 44, 123, 125, 93, 44, 34, 195, 169, 34, 58, 91,
         91, 93, 44, 34, 92, 110, 34, 44, 34, 195, 169, 34, 93, 44, 34, 92, 110, 34, 58, 49, 101, 51,
@@ -3060,8 +3156,11 @@ fn reject_fuzz_0131() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0132() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0132() {
     let _: Case = JSON::parse_json([
         123, 34, 98, 98, 34, 58, 91, 123, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -3113,8 +3212,11 @@ fn accept_fuzz_0136() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0137() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0137() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 49, 44, 34, 98, 98, 34, 58, 91, 93, 44, 34, 107, 46, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -3126,8 +3228,11 @@ fn accept_fuzz_0137() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0138() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0138() {
     let _: Case = JSON::parse_json([
         123, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -3151,8 +3256,11 @@ fn reject_fuzz_0139() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0140() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0140() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 34, 92, 110, 34, 44, 34, 97, 34, 58, 48, 44, 34, 99, 99, 99, 34,
         58, 45, 48, 46, 53, 125, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
@@ -3178,11 +3286,12 @@ fn reject_fuzz_0141() {
     ]);
 }
 
-/// the reference accepts this; and so do we:
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
 ///   duplicate-keys: parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's
 
-#[test]
-fn accept_fuzz_0142() {
+#[test(should_fail)]
+fn reject_fuzz_0142() {
     let _: Case = JSON::parse_json([
         123, 34, 195, 169, 34, 58, 34, 115, 34, 44, 34, 107, 107, 107, 107, 107, 107, 107, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -3194,8 +3303,11 @@ fn accept_fuzz_0142() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0143() {
+/// the reference accepts this; we do not:
+///   non-ascii-key: a key holding a byte >= 0x80 is refused; a reader that decodes invalid UTF-8 to U+FFFD could otherwise read two keys as one
+
+#[test(should_fail)]
+fn reject_fuzz_0143() {
     let _: Case = JSON::parse_json([
         123, 34, 97, 34, 58, 49, 46, 53, 44, 34, 195, 169, 34, 58, 34, 115, 34, 44, 34, 107, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,
@@ -3232,8 +3344,11 @@ fn reject_fuzz_0147() {
     ]);
 }
 
-#[test]
-fn accept_fuzz_0148() {
+/// the reference accepts this; we do not:
+///   escaped-key: a key holding a backslash is refused; two spellings of one key could otherwise coexist
+
+#[test(should_fail)]
+fn reject_fuzz_0148() {
     let _: Case = JSON::parse_json([
         123, 34, 92, 110, 34, 58, 49, 101, 51, 44, 34, 99, 99, 99, 34, 58, 123, 125, 44, 34, 107,
         107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107, 107,

@@ -1,4 +1,6 @@
-use crate::_comparison_tools::bounds_checker::get_validity_flags;
+use crate::_comparison_tools::bounds_checker::{
+    __get_validity_flags, get_validity_flags, get_validity_flags_inner,
+};
 use crate::enums::CaptureMode::GRAMMAR_CAPTURE;
 use crate::enums::Layer::{ARRAY_LAYER, OBJECT_LAYER};
 use crate::enums::Token::{
@@ -580,6 +582,16 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let mut transcript_ptr: Field = 0;
         let mut scan_mode = GRAMMAR_CAPTURE;
         let mut length: Field = 0;
+        // A key is hashed over its raw bytes, so `"a"` and `"\u0061"` would be two keys
+        // here and one key to a reader that decodes escapes; so would `"\xff"` and
+        // `"\xfe"` to a reader that turns invalid UTF-8 into U+FFFD. A key holding no
+        // backslash and no byte of 0x80 or more has exactly one spelling.
+        // `token_flagged` counts those bytes in the token being scanned, as `length`
+        // counts its bytes; `last_flagged` holds the count of the token pushed last.
+        // A key is the string pushed last before a `:` is pushed: whitespace pushes
+        // nothing, and a `:` after anything but a string fails the grammar check.
+        let mut token_flagged: Field = 0;
+        let mut last_flagged: Field = 0;
 
         // Safety: check the comments below
         let raw_transcript = unsafe { __build_transcript::<NumBytes, MaxNumTokens>(self.json) };
@@ -616,6 +628,25 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             // 1 gate
             length = length * (1 - push_transcript as Field) + increase_length as Field;
             std::as_witness(length);
+
+            // 2 gates: 0 for most bytes, 1 for a backslash or a byte of 0x80 or more,
+            // 2 for `:`
+            let byte_class = KEY_BYTE_CLASS[ascii as u32];
+            // 1 gate each
+            let flagged = byte_class * (2 - byte_class);
+            let pushes_colon = byte_class * (byte_class - 1) * push_transcript as Field;
+            std::as_witness(pushes_colon);
+            // 1 gate
+            assert(
+                pushes_colon * last_flagged == 0,
+                "an object key holds an escape sequence or a non-ASCII byte",
+            );
+            // 2 gates
+            last_flagged += push_transcript as Field * (token_flagged - last_flagged);
+            std::as_witness(last_flagged);
+            // 1 gate
+            token_flagged = token_flagged * (1 - push_transcript as Field) + flagged;
+            std::as_witness(token_flagged);
 
             // 1 gate
             transcript_ptr += push_transcript as Field;
@@ -768,13 +799,9 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         // The transcript returned by the unconstrained post-processing hint is
         // part of the parser's witness. Constrain every slot beyond the final
         // logical length to the canonical empty value.
-        let final_valid: [u32; MaxNumTokens] = get_validity_flags(self.transcript_length);
-        for i in 0..MaxNumTokens {
-            assert(
-                self.transcript[i] * (1 - final_valid[i] as Field) == 0,
-                "capture_missing_tokens: non-empty transcript tail",
-            );
-        }
+        // Safety: `assert_transcript_tail_empty` holds the mask to the prefix mask of the length.
+        let final_valid = unsafe { __get_validity_flags::<MaxNumTokens>(self.transcript_length) };
+        assert_transcript_tail_empty(self.transcript, self.transcript_length, final_valid);
 
         // TODO we could make this more efficient...probably not a big deal though
         let first = TranscriptEntry::from_field(self.transcript[0]);
@@ -838,6 +865,22 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     }
 }
 
+/// The tail check of `capture_missing_tokens`, taking the hinted mask of `length`:
+/// every slot of `transcript` at or past `length` is the canonical empty value.
+pub(crate) fn assert_transcript_tail_empty<let MaxNumTokens: u32>(
+    transcript: [Field; MaxNumTokens],
+    length: u32,
+    mask: [u32; MaxNumTokens],
+) {
+    let final_valid = get_validity_flags_inner(length, mask);
+    for i in 0..MaxNumTokens {
+        assert(
+            transcript[i] * (1 - final_valid[i] as Field) == 0,
+            "capture_missing_tokens: non-empty transcript tail",
+        );
+    }
+}
+
 // TODO: our capture tables are not correctly set up to process a JSON blob that does not begin with an object or array
 // #[test]
 // fn test_single_value() {
@@ -855,6 +898,21 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     *        because we can use ROM arrays instead of RAM arrays
     *        (i.e. we're only reading from our arrays, we don't write to them in constrained functions)
     **/
+/// The class of each byte for the key check in `build_transcript`: 1 for a backslash
+/// or a byte of 0x80 or more, 2 for `:`, 0 for every other byte.
+global KEY_BYTE_CLASS: [Field; 256] = key_byte_class();
+
+comptime fn key_byte_class() -> [Field; 256] {
+    let mut table: [Field; 256] = [0; 256];
+    for i in 0..256 {
+        if (i == 92) | (i >= 128) {
+            table[i] = 1;
+        }
+    }
+    table[58] = 2;
+    table
+}
+
 unconstrained fn __build_transcript<let NumBytes: u32, let MaxNumTokens: u32>(
     json_array: [u8; NumBytes],
 ) -> [Field; MaxNumTokens] {
@@ -1793,12 +1851,6 @@ fn escape_rejects_a_bad_escape_in_a_key() {
     let _: EscapeJson = JSON::parse_json_from_string("{\"a\\q\":1}");
 }
 
-#[test]
-fn escape_accepts_a_unicode_escape_in_a_key() {
-    let json: EscapeJson = JSON::parse_json_from_string("{\"a\\u0041\":1}");
-    assert(json.get_number_unchecked("a\\u0041".as_bytes()) == 1);
-}
-
 /// Raw TAB (0x09), LF (0x0A) and CR (0x0D) inside a string. They were the only three
 /// control bytes still accepted, and the only three whose `increase_length` disagreed
 /// with their `capture`, so a raw tab also silently shortened the token it was in.
@@ -1874,12 +1926,11 @@ fn utf8_four_byte_sequence_in_a_value() {
     utf8_string_bytes_are(json, [240, 159, 152, 128]);
 }
 
-#[test]
-fn utf8_in_a_key() {
-    let json = Utf8Json::parse_json(UTF8_KEY);
-    // key "citt<c3><a0>", looked up by its raw bytes
-    let key: [u8; 6] = [99, 105, 116, 116, 195, 160];
-    assert(json.get_number_unchecked(key) == 1);
+/// Key "citt<c3><a0>": valid UTF-8, refused all the same. A key is compared byte for
+/// byte, so only an ASCII key without escapes has one spelling.
+#[test(should_fail_with = "an object key holds an escape sequence or a non-ASCII byte")]
+fn utf8_in_a_key_is_refused() {
+    let _ = Utf8Json::parse_json(UTF8_KEY);
 }
 
 /// Documents the limit: this is not valid UTF-8 and it parses anyway.
@@ -1901,6 +1952,12 @@ fn utf8_a_high_byte_outside_a_string_still_fails() {
 // A rejected document should say what was wrong with it. Three of the four ways a
 // document can be refused already did; the fourth blew through the context stack and
 // surfaced as a range check on a negative number.
+
+// 62 bytes need 2 limbs, so the packed buffer needs 5; 4 is one short.
+#[test(should_fail_with = "NumPackedFields too small: it must be at least ceil(NumBytes / 31) + 3")]
+fn diagnostic_names_a_packed_buffer_one_limb_short() {
+    let _: JSON<62, 4, 16, 9, 2> = JSON::parse_json_from_string("{\"a\":1}");
+}
 
 #[test(should_fail_with = "create_json_entries: unbalanced closing brace or bracket")]
 fn diagnostic_names_an_extra_closing_brace() {
