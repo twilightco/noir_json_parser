@@ -12,7 +12,7 @@ Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
 
 ### Features
 
-* `adapter_key_exists_at_inner` is the constrained core of `adapter_key_exists_at`: it takes the key search witness, a `KeySearchResult`, whose fields are now public, so a caller can check that a forged witness is refused. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+* `adapter_key_exists_at_inner` and `adapter_entry_under_inner` are the public constrained cores of `adapter_key_exists_at` and `adapter_entry_under`. Each takes the key search witness, a `KeySearchResult`, which the crate root re-exports with public fields. Another crate can build a forged witness and check that it is refused. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
 
 ### Bug Fixes
 
@@ -20,6 +20,16 @@ Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
 * An entry's packed field decomposes into exactly one type, so `adapter_entry_type_id_parent` can no longer report an array or a value as an object. ([twilightco/twilight-one#8409](https://github.com/twilightco/twilight-one/issues/8409))
 * The array getters refuse an index of 2^16 or more, so index -1 no longer reads a neighbouring container. ([twilightco/twilight-one#8410](https://github.com/twilightco/twilight-one/issues/8410))
 * A lookup under a container of identity 256 or more succeeds; the layout constants are named for the powers they hold. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+* `slice_200_bits_from_field` returns the unique low 200 bits of its input: the split of 0 as the field modulus, `PHI_54 * 2^200 + PLO_200`, no longer passes.
+
+### Soundness gaps shared with upstream
+
+Four soundness gaps that the upstream parser also has, and where this fork closes each:
+
+* A not-found witness could name two sorted entries that are not adjacent, so a key that is present could be proved absent: fixed in `v0.4.1-twilight.1` by `d29f08a`, which binds the two entries of a not-found witness to be adjacent. This release adds a row pinning that check, `lookup_target_checked_forged_non_adjacent_witness`.
+* `lte_field_240_bit` accepted a false "greater than" for two equal or adjacent values, because its false branch tested `x - y + 1`: fixed in `v0.4.1-twilight.1` by `cf4bdf5`, which corrects the branch to `x - y - 1`. `mutate_lte_240_claiming_greater_on_equal_values_is_rejected` and `mutate_lte_240_claiming_greater_on_adjacent_values_is_rejected` pin it.
+* `slice_200_bits_from_field` admitted the field modulus as a second split of 0: fixed in this release, above.
+* `get_validity_flags` admitted an all-ones mask at boundary 0: fixed in this release, as the prefix mask fix above (twilightco/twilight-one#8396).
 
 ## [0.4.0](https://github.com/noir-lang/noir_json_parser/compare/v0.3.0...v0.4.0) (2025-02-13)
 
