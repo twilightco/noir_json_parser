@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.1-twilight.2 (Twilight fork, 2026-12-11)
+
+Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
+
+### ⚠ BREAKING CHANGES
+
+* `parse_json` refuses a record whose object keys hold an escape sequence (`an object key holds an escape sequence`). A key and an escaped spelling of it, such as `"a"` and `"\u0061"`, were two keys to the parser and one key to a reader that decodes escapes. ([twilightco/twilight-one#8397](https://github.com/twilightco/twilight-one/issues/8397))
+* `adapter_key_exists_at` takes the key hash, the array index and the parent identity as three arguments and range-checks each, in place of one packed target. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+* `adapter_entry_under` refuses a key that exists under a `parent_id` that does not name an object; a key lookup under an array found the array's first element. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+
+### Bug Fixes
+
+* The prefix mask of `get_validity_flags` is unique at boundary 0, so a hint can no longer switch `assert_no_duplicate_keys` off or forge the transcript of a record with no token. ([twilightco/twilight-one#8396](https://github.com/twilightco/twilight-one/issues/8396))
+* An entry's packed field decomposes into exactly one type, so `adapter_entry_type_id_parent` can no longer report an array or a value as an object. ([twilightco/twilight-one#8409](https://github.com/twilightco/twilight-one/issues/8409))
+* The array getters refuse an index of 2^16 or more, so index -1 no longer reads a neighbouring container. ([twilightco/twilight-one#8410](https://github.com/twilightco/twilight-one/issues/8410))
+* A lookup under a container of identity 256 or more succeeds; the layout constants are named for the powers they hold. ([twilightco/twilight-one#8411](https://github.com/twilightco/twilight-one/issues/8411))
+
 ## [0.4.0](https://github.com/noir-lang/noir_json_parser/compare/v0.3.0...v0.4.0) (2025-02-13)
 
 
