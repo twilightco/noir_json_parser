@@ -49,6 +49,7 @@ OPAQUE_UTF8 = "opaque-utf8"
 DUPLICATE_KEYS = "duplicate-keys"
 KEY_CAPACITY = "key-capacity"
 NESTING_DEPTH = "nesting-depth"
+ESCAPED_KEY = "escaped-key"
 
 DEVIATIONS = {
     SCALAR_ROOT: "the root must be an object or an array",
@@ -56,6 +57,7 @@ DEVIATIONS = {
     DUPLICATE_KEYS: "parse_json does not reject duplicate keys; assert_no_duplicate_keys is the caller's",
     KEY_CAPACITY: "a key is bounded by MaxKeyFields * 31, which is 62 bytes by default",
     NESTING_DEPTH: "the context stack holds 32 levels",
+    ESCAPED_KEY: "a key holding a backslash is refused; two spellings of one key could otherwise coexist",
 }
 
 MAX_KEY_BYTES = 62
@@ -112,6 +114,31 @@ def _walk(value, depth=0):
     return depth, 0
 
 
+def _has_escaped_key(raw):
+    """True when a string followed by `:` -- an object key -- holds a backslash.
+
+    Only called on documents the reference accepts, so every `"` outside a string opens
+    one and every string closes."""
+    i, n = 0, len(raw)
+    while i < n:
+        if raw[i] != ord('"'):
+            i += 1
+            continue
+        j, escaped = i + 1, False
+        while raw[j] != ord('"'):
+            if raw[j] == ord("\\"):
+                escaped = True
+                j += 1
+            j += 1
+        k = j + 1
+        while k < n and raw[k] in b" \t\r\n":
+            k += 1
+        if escaped and k < n and raw[k] == ord(":"):
+            return True
+        i = j + 1
+    return False
+
+
 def classify(raw):
     """What this parser must do with these bytes, and every reason it differs.
 
@@ -140,6 +167,9 @@ def classify(raw):
                 expect = False
             if depth > MAX_DEPTH:
                 devs.append(NESTING_DEPTH)
+                expect = False
+            if _has_escaped_key(model):
+                devs.append(ESCAPED_KEY)
                 expect = False
     if model_dup or text_dup:
         devs.append(DUPLICATE_KEYS)

@@ -147,6 +147,17 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         let mut current = TranscriptEntry::from_field(self.transcript[0]);
         let mut next: TranscriptEntry = TranscriptEntry::new();
 
+        // A key is hashed over its raw bytes, so `"a"` and `"\u0061"` would be two keys
+        // here and one key to a reader that decodes escapes. Every escape starts with a
+        // backslash, so a key whose bytes hold none has exactly one spelling.
+        // `backslashes_before[j]` counts the backslash bytes in `json[0..j]`.
+        let mut backslashes_before: [Field; NumBytes] = [0; NumBytes];
+        let mut backslash_count: Field = 0;
+        for j in 0..NumBytes {
+            backslashes_before[j] = backslash_count;
+            backslash_count += (self.json[j] == 92) as Field;
+        }
+
         for i in 0..MaxNumTokens - 1 {
             next = TranscriptEntry::from_field(self.transcript[i + 1]);
 
@@ -156,6 +167,15 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             if !valid_token {
                 assert(!next_is_key, "Cannot find key/value straddling KEY_DELIMITER_TOKEN");
             }
+
+            // The key's bytes are `json[index..index + length]`, between its quotes.
+            let key_backslashes = backslashes_before[cast_num_to_u32(current.index + current.length)
+                ]
+                - backslashes_before[cast_num_to_u32(current.index)];
+            assert(
+                key_backslashes * next_is_key as Field == 0,
+                "an object key holds an escape sequence",
+            );
 
             let old_transcript = self.transcript[i];
             let new_transcript = TranscriptEntry::to_field(
@@ -1805,12 +1825,6 @@ fn escape_rejects_a_high_byte_inside_a_unicode_escape() {
 #[test(should_fail_with = "ScanData: Invalid token")]
 fn escape_rejects_a_bad_escape_in_a_key() {
     let _: EscapeJson = JSON::parse_json_from_string("{\"a\\q\":1}");
-}
-
-#[test]
-fn escape_accepts_a_unicode_escape_in_a_key() {
-    let json: EscapeJson = JSON::parse_json_from_string("{\"a\\u0041\":1}");
-    assert(json.get_number_unchecked("a\\u0041".as_bytes()) == 1);
 }
 
 /// Raw TAB (0x09), LF (0x0A) and CR (0x0D) inside a string. They were the only three
