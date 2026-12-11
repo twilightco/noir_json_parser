@@ -10,6 +10,13 @@ fn low_bits_unique_zero_split_as_the_modulus() {
     let _ = slice_200_bits_from_field_inner(0, PLO_200_felt, PHI_54_felt, false);
 }
 
+// The same split with the borrow set: the low bound then passes, and only the high bound
+// refuses it.
+#[test(should_fail_with = "call to assert_max_bit_size")]
+fn low_bits_unique_zero_split_as_the_modulus_with_a_borrow() {
+    let _ = slice_200_bits_from_field_inner(0, PLO_200_felt, PHI_54_felt, true);
+}
+
 #[test]
 fn low_bits_unique_accepted() {
     let two_pow_200 = 0x100000000000000000000000000000000000000000000000000;
