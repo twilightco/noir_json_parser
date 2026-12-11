@@ -29,6 +29,7 @@
 use crate::_comparison_tools::lt::{
     lt_field_16_bit, lt_field_16_bit_inner, lte_field_240_bit, lte_field_240_bit_inner,
 };
+use crate::enums::Token::END_OBJECT_TOKEN;
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 
@@ -81,6 +82,97 @@ fn honest_record_has_exactly_one_root() {
     let mut json = record();
     json.set_root_entry();
     json.set_root_entry();
+}
+
+// ---------------------------------------------------------------------------------
+// container identities
+// ---------------------------------------------------------------------------------
+//
+// `compute_keyhash_and_sort_json_entries` maps each container identity to the entry of
+// that container, so that a child pointer lands on its parent. Two containers sharing an
+// identity, or one taking the last slot, which stands for "no container", would hang one
+// container's children on another. After a parse, `unsorted_json_entries_packed` holds
+// the entries as they went into the sort, so a test puts them back, corrupts one and
+// sorts again.
+
+// {"a":{},"b":{}}: the root is identity 1, `a` identity 2, `b` identity 3
+type Containers = JSON<16, 4, 16, 8, 2>;
+
+/// The parsed record with its entries back in their pre-sort order, and the pre-sort
+/// index of the object whose identity is `id`.
+fn unsorted_containers(id: Field) -> (Containers, u32) {
+    let mut json: Containers = JSON::parse_json_from_string("{\"a\":{},\"b\":{}}");
+    json.json_entries_packed = json.unsorted_json_entries_packed;
+    let mut index = 8;
+    for i in 0..8 {
+        let entry: JSONEntry = json.json_entries_packed[i].into();
+        if (entry.entry_type == END_OBJECT_TOKEN as Field) & (entry.id == id) {
+            index = i;
+        }
+    }
+    assert(index != 8, "test setup: no object with that identity");
+    (json, index)
+}
+
+fn set_identity(mut json: Containers, index: u32, id: Field) -> Containers {
+    let mut entry: JSONEntry = json.json_entries_packed[index].into();
+    entry.id = id;
+    json.json_entries_packed[index] = JSONEntryPacked { value: entry.to_field() };
+    json
+}
+
+/// The mutation: give `b` the identity of `a`.
+#[test(should_fail_with = "container identities must be unique")]
+fn mutate_two_containers_sharing_an_identity_is_rejected() {
+    let (json, b) = unsorted_containers(3);
+    let mut json = set_identity(json, b, 2);
+    json.compute_keyhash_and_sort_json_entries();
+}
+
+/// The mutation: give `b` the identity of the last slot.
+#[test(should_fail_with = "container identity exceeds MaxNumValues")]
+fn mutate_container_identity_in_the_reserved_slot_is_rejected() {
+    let (json, b) = unsorted_containers(3);
+    let mut json = set_identity(json, b, 7);
+    json.compute_keyhash_and_sort_json_entries();
+}
+
+/// ...and the honest entries, sorted again, come out as the parse left them.
+#[test]
+fn honest_containers_sort_again_to_the_same_entries() {
+    let parsed: Containers = JSON::parse_json_from_string("{\"a\":{},\"b\":{}}");
+    let (mut json, _) = unsorted_containers(3);
+    json.compute_keyhash_and_sort_json_entries();
+    assert(json.json_entries_packed == parsed.json_entries_packed);
+    assert(json.key_hashes == parsed.key_hashes);
+}
+
+// ---------------------------------------------------------------------------------
+// the keys at the root
+// ---------------------------------------------------------------------------------
+//
+// `get_keys_at_root` takes the indices of the root's keys from a hint that reads
+// `unsorted_json_entries_packed`, and checks each against `key_data`, which the key
+// hashes were computed from. Moving a nested key under the root in the hint's input,
+// and a root key out of it, makes the hint return the nested key in its place.
+
+/// The mutation: the hint returns `k`, a key of the object `o`, as a key of the root.
+#[test(should_fail_with = "get_keys_at_root: returned key does not belong to the root object")]
+fn mutate_nested_key_returned_at_the_root_is_rejected() {
+    // {"a":1,"o":{"k":2}}: the root is identity 1, `o` identity 2
+    let mut json: JSON<32, 5, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"o\":{\"k\":2}}");
+    for i in 0..8 {
+        let mut entry: JSONEntry = json.unsorted_json_entries_packed[i].into();
+        let is_value = (json.unsorted_json_entries_packed[i].value != 0)
+            & (entry.entry_type != END_OBJECT_TOKEN as Field);
+        if is_value & (entry.parent_index == 1) {
+            entry.parent_index = 3; // `a` leaves the root
+        } else if is_value & (entry.parent_index == 2) {
+            entry.parent_index = 1; // `k` joins it
+        }
+        json.unsorted_json_entries_packed[i] = JSONEntryPacked { value: entry.to_field() };
+    }
+    let _: BoundedVec<BoundedVec<u8, 1>, 2> = json.get_keys_at_root();
 }
 
 // ---------------------------------------------------------------------------------

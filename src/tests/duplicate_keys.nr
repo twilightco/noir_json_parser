@@ -22,6 +22,13 @@ fn duplicate_key_refused_whatever_the_hint_hint_marks_no_duplicate() {
     repeated_key().assert_no_duplicate_keys_inner(1, [1; 16]);
 }
 
+// No padding prefix at all: the sorted list always starts with the forced 0, so a hint
+// that claims none is refused.
+#[test(should_fail_with = "assert_no_duplicate_keys: empty padding prefix")]
+fn duplicate_key_refused_whatever_the_hint_empty_padding_prefix() {
+    repeated_key().assert_no_duplicate_keys_inner(0, [0; 16]);
+}
+
 // The prefix stretched over all 16 slots, both `a` entries included, with the honest
 // mask of that boundary (15).
 #[test(should_fail_with = "call to assert_max_bit_size")]

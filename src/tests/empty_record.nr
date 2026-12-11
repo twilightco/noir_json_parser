@@ -26,6 +26,16 @@ fn empty_record_refused_whatever_the_hint_forged_object_transcript() {
     assert_transcript_tail_empty(transcript, SIXTEEN_SPACES_LENGTH, [1; 8]);
 }
 
+// The same forged transcript with the honest mask of length 0: the tail check itself
+// refuses it.
+#[test(should_fail_with = "capture_missing_tokens: non-empty transcript tail")]
+fn empty_record_refused_whatever_the_hint_honest_mask() {
+    let mut transcript: [Field; 8] = [0; 8];
+    transcript[0] = token(BEGIN_OBJECT_TOKEN, 0, 0);
+    transcript[1] = token(END_OBJECT_TOKEN, 1, 0);
+    assert_transcript_tail_empty(transcript, SIXTEEN_SPACES_LENGTH, [0; 8]);
+}
+
 // [0], its number read past the end of the sixteen spaces
 #[test(should_fail_with = "get_validity_flags: the first flag must be set exactly when the boundary is non-zero")]
 fn empty_record_refused_whatever_the_hint_forged_array_transcript() {

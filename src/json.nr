@@ -1953,6 +1953,12 @@ fn utf8_a_high_byte_outside_a_string_still_fails() {
 // document can be refused already did; the fourth blew through the context stack and
 // surfaced as a range check on a negative number.
 
+// 62 bytes need 2 limbs, so the packed buffer needs 5; 4 is one short.
+#[test(should_fail_with = "NumPackedFields too small: it must be at least ceil(NumBytes / 31) + 3")]
+fn diagnostic_names_a_packed_buffer_one_limb_short() {
+    let _: JSON<62, 4, 16, 9, 2> = JSON::parse_json_from_string("{\"a\":1}");
+}
+
 #[test(should_fail_with = "create_json_entries: unbalanced closing brace or bracket")]
 fn diagnostic_names_an_extra_closing_brace() {
     let _: JSON<32, 5, 16, 9, 2> = JSON::parse_json_from_string("{\"a\":1}}");
