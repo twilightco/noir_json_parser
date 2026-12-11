@@ -26,8 +26,8 @@ Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
 
 Four soundness gaps that the upstream parser also has, and where this fork closes each:
 
-* A not-found witness could name two sorted entries that are not adjacent, so a key that is present could be proved absent: fixed in `v0.4.1-twilight.1` by `d29f08a`, which binds the two entries of a not-found witness to be adjacent. This release adds a row pinning that check, `lookup_target_checked_forged_non_adjacent_witness`.
-* `lte_field_240_bit` accepted a false "greater than" for two equal or adjacent values, because its false branch tested `x - y + 1`: fixed in `v0.4.1-twilight.1` by `cf4bdf5`, which corrects the branch to `x - y - 1`. `mutate_lte_240_claiming_greater_on_equal_values_is_rejected` and `mutate_lte_240_claiming_greater_on_adjacent_values_is_rejected` pin it.
+* A not-found witness could name two sorted entries that are not adjacent, so a key that is present could be proved absent: fixed in `v0.4.1-twilight.1` by `d29f08a`, which binds the two entries of a not-found witness to be adjacent. In this release every key lookup, `key_exists` included, checks its witness in `adapter_key_exists_at_inner`, and the `lookup_target_checked_forged_*` rows pin each of that core's bindings.
+* `lte_field_240_bit` accepted a false "greater than" for two equal or adjacent values, because its false branch tested `x - y + 1`: fixed in `v0.4.1-twilight.1` by `cf4bdf5`, which corrects the branch to `x - y - 1`. In this release the comparator checks its hint in `lte_field_240_bit_inner`, which `mutate_lte_240_claiming_greater_on_equal_values_is_rejected` and `mutate_lte_240_claiming_greater_on_adjacent_values_is_rejected` call with a false predicate.
 * `slice_200_bits_from_field` admitted the field modulus as a second split of 0: fixed in this release, above.
 * `get_validity_flags` admitted an all-ones mask at boundary 0: fixed in this release, as the prefix mask fix above (twilightco/twilight-one#8396).
 
