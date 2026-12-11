@@ -1,6 +1,7 @@
 //! A lookup target packs a 200-bit hash, a 16-bit array index and a 16-bit parent
 //! identity, each range-checked, so a lookup under a container of identity 256 or more
-//! succeeds; and a key lookup under an array is refused.
+//! succeeds and no part spills into another; a key lookup under an array is refused;
+//! and a forged key search witness is refused whatever it claims.
 use crate::getters::{KeyHashable, search_for_key_in_map};
 use crate::json::JSON;
 use crate::KeySearchResult;
@@ -83,6 +84,98 @@ fn lookup_target_checked_forged_non_adjacent_witness() {
         rhs_index: b_index + 1,
     };
     let _ = json.adapter_key_exists_at_inner(keyhash, 0, root_id, forged);
+}
+
+// {"a":1,"b":2,"c":3}, and the index of `b` in its sorted list, which must have an entry
+// on either side of it.
+fn three_keys() -> (JSON<32, 5, 32, 8, 2>, Field, u32) {
+    let json: JSON<32, 5, 32, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"b\":2,\"c\":3}");
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let target = keyhash + 0x100000000000000000000000000000000000000000000000000000000;
+    let key_hashes = json.adapter_key_hashes();
+    let mut b_index = 0;
+    for i in 0..8 {
+        if key_hashes[i] == target {
+            b_index = i;
+        }
+    }
+    assert((b_index != 0) & (b_index != 7), "the test needs `b` between two entries");
+    (json, keyhash, b_index)
+}
+
+// Key `b` exists; the witness says it is below every entry and names the largest entry
+// as the one above it.
+#[test(should_fail_with = "key_exists: target_lt_smallest_entry must point at index 0")]
+fn lookup_target_checked_forged_below_every_entry() {
+    let (json, keyhash, _) = three_keys();
+    let forged = KeySearchResult {
+        found: false,
+        target_lt_smallest_entry: true,
+        target_gt_largest_entry: false,
+        lhs_index: 0,
+        rhs_index: 7,
+    };
+    let _ = json.adapter_key_exists_at_inner(keyhash, 0, 1, forged);
+}
+
+// Key `b` exists; the witness says it is above every entry and names the entry below it
+// as the largest.
+#[test(should_fail_with = "key_exists: target_gt_largest_entry must point at the last index")]
+fn lookup_target_checked_forged_above_every_entry() {
+    let (json, keyhash, b_index) = three_keys();
+    let forged = KeySearchResult {
+        found: false,
+        target_lt_smallest_entry: false,
+        target_gt_largest_entry: true,
+        lhs_index: b_index - 1,
+        rhs_index: b_index,
+    };
+    let _ = json.adapter_key_exists_at_inner(keyhash, 0, 1, forged);
+}
+
+// Key `b` exists; the witness says found but names the entries on either side of it, so
+// the lookup would return the entry of another key.
+#[test(should_fail_with = "key_exists: a found witness must name one entry")]
+fn lookup_target_checked_found_witness_names_two_entries() {
+    let (json, keyhash, b_index) = three_keys();
+    let forged = KeySearchResult {
+        found: true,
+        target_lt_smallest_entry: false,
+        target_gt_largest_entry: false,
+        lhs_index: b_index - 1,
+        rhs_index: b_index + 1,
+    };
+    let _ = json.adapter_key_exists_at_inner(keyhash, 0, 1, forged);
+}
+
+// {"a":{"b":1}}: `b` sits under the object `a`, identity 2. Asked under the root,
+// identity 1, with each part pushed past its width, the packed target is still that of
+// `b` under `a`.
+#[test(should_fail_with = "call to assert_max_bit_size")]
+fn lookup_target_checked_keyhash_spills_into_the_parent() {
+    let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":{\"b\":1}}");
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
+    let _ = json.adapter_key_exists_at(keyhash + two_pow_224, 0, 1);
+}
+
+#[test(should_fail_with = "call to assert_max_bit_size")]
+fn lookup_target_checked_array_index_spills_into_the_parent() {
+    let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":{\"b\":1}}");
+    let keyhash = "b".as_bytes().get_keyhash::<2>();
+    let two_pow_16 = 0x10000;
+    let _ = json.adapter_key_exists_at(keyhash, two_pow_16, 1);
+}
+
+// A key absent from the record, under a parent identity chosen so that the packed target
+// is that of `b` under `a`.
+#[test(should_fail_with = "call to assert_max_bit_size")]
+fn lookup_target_checked_parent_id_chosen_to_match_another_entry() {
+    let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":{\"b\":1}}");
+    let two_pow_224 = 0x100000000000000000000000000000000000000000000000000000000;
+    let b_under_a = "b".as_bytes().get_keyhash::<2>() + 2 * two_pow_224;
+    let absent = "z".as_bytes().get_keyhash::<2>();
+    let _ = json.adapter_key_exists_at(absent, 0, (b_under_a - absent) / two_pow_224);
 }
 
 global HIGH_IDENTITY_LENGTH: u32 = 784;

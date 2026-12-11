@@ -475,7 +475,11 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             case 3: entry A > keyhash > entryB
         */
         if search_result.found {
-            assert_eq(search_result.lhs_index, search_result.rhs_index);
+            assert_eq(
+                search_result.lhs_index,
+                search_result.rhs_index,
+                "key_exists: a found witness must name one entry",
+            );
         }
 
         let found = search_result.found as Field;
