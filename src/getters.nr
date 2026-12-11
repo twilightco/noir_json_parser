@@ -495,64 +495,64 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         exclusion_test.assert_max_bit_size::<1>();
 
         /*
-            [soundness fix] bind the not-found witness to the sorted list.
+            How a witness is bound to the sorted list.
 
-            INVARIANT USED. `self.key_hashes` is sorted non-decreasing:
+            SORTED LIST. `self.key_hashes` is sorted non-decreasing:
                 key_hashes[i] <= key_hashes[i + 1]  for every i in 0..MaxNumValues - 1.
-            This is established in `keymap.nr:compute_keyhash_and_sort_json_entries`,
-            which builds `hashlist` and sorts it with `noir_sort::sort_advanced`. The
-            constrained part of that call proves (a) that `sorted` is a permutation of
-            `hashlist` (`get_shuffle_indices`, proved in both directions) and (b) the
-            chain `assert_lte_240_bit(sorted[i], sorted[i + 1])` over every adjacent
-            pair. Every entry of `hashlist` is a 200-bit key hash plus a 16-bit
-            `array_index` at 2^208 plus a 16-bit `parent_id` at 2^224, all range
-            checked (`slice_200_bits_from_field`, `KeyIndexData::from_field`), hence
-            < 2^240: the 240-bit comparison cannot wrap and really orders the list.
-            The same bound holds for `target` above, whose three parts are range
-            checked the same way, so all the comparisons in this function are over
-            integers.
+            `keymap.nr:compute_keyhash_and_sort_json_entries` establishes it: it sorts
+            `hashlist` with `noir_sort::sort_advanced`, whose constrained part proves
+            (a) that `sorted` is a permutation of `hashlist` (`get_shuffle_indices`,
+            proved in both directions) and (b) `assert_lte_240_bit(sorted[i],
+            sorted[i + 1])` over every adjacent pair. Every entry of `hashlist` is a
+            200-bit key hash plus a 16-bit `array_index` at 2^208 plus a 16-bit
+            `parent_id` at 2^224, each range-checked (`slice_200_bits_from_field`,
+            `KeyIndexData::from_field`), hence below 2^240, so the 240-bit comparison
+            orders the list without wrapping. `target` above is bounded the same way,
+            so every comparison in this function is over integers.
 
-            NON-MEMBERSHIP. On a sorted list, "keyhash is not in key_hashes" is proved
-            by exactly one of three witnesses:
-              (a) keyhash < key_hashes[0]                    -> below every entry;
-              (b) key_hashes[MaxNumValues - 1] < keyhash     -> above every entry;
-              (c) key_hashes[j] < keyhash < key_hashes[j+1]  -> strictly between two
-                                                                *adjacent* entries.
-            The `assert_gt_240_bit` / `assert_lt_240_bit` pair further down proves the
-            inequalities; the missing piece was binding the *indices*.
-            Without it (c) degenerates into "between two arbitrary entries", which a
-            key that is actually present can simply be jumped over, and (b) is a free
-            pass: `target_gt_largest_entry` hands out rhs = HASH_MAXIMUM without ever
-            being compared to the last entry. The three asserts below are the missing
-            binding:
-              (a) target_lt_smallest_entry => rhs_index == 0
-              (b) target_gt_largest_entry  => lhs_index == MaxNumValues - 1
-              (c) none of the three flags  => rhs_index == lhs_index + 1
-            `middle` is boolean because `exclusion_test` is range checked to 1 bit.
+            MEMBERSHIP. A found witness names one entry (`lhs_index == rhs_index`,
+            asserted above), and the two comparisons at the end become
+            `key_hashes[lhs_index] - 1 < target < key_hashes[lhs_index] + 1`, so the
+            target equals that entry.
 
-            PADDING. Unused slots of `key_data` hold 0, so they all hash to the *same*
-            constant (Poseidon of an empty key, array_index 0, parent_id 0), and
-            `keymap.nr:67` additionally forces one entry to 0. The sorted list is
-            therefore `0`, then a run of equal padding entries, then the real keys:
-            the smallest real key is *not* at index 0, and equal adjacent entries are
-            the norm rather than the exception. Two consequences:
-              * case (c) has to mean "adjacent in `key_hashes`", not "adjacent among
-                real keys" -- which it does, and the honest hint was taught to return
-                the *last* index of the largest entry below the target so that the two
-                indices really are consecutive (see `search_for_key_in_map`);
-              * anchoring (a) to index 0 costs an honest prover nothing: key_hashes[0]
-                is the forced 0 and every real target is >= 2^224 (root_id >= 1), so
-                branch (a) is never taken honestly, and a malicious prover taking it
-                must prove `keyhash < 0`, which is unsatisfiable.
-            Padding entries are all < 2^224 (parent_id == 0), so they can never be hit
-            by a lookup and their duplication is harmless here.
+            NON-MEMBERSHIP. On a sorted list, the target is absent exactly when one of
+            three witnesses holds:
+              (a) target < key_hashes[0]                    -> below every entry;
+              (b) key_hashes[MaxNumValues - 1] < target     -> above every entry;
+              (c) key_hashes[j] < target < key_hashes[j+1]  -> strictly between two
+                                                               adjacent entries.
+            The two comparisons at the end prove the inequalities against the entries
+            the witness names. The three asserts below bind which entries it may name:
+              (a) target_lt_smallest_entry => rhs_index == 0, so the upper bound is
+                  the smallest entry;
+              (b) target_gt_largest_entry  => lhs_index == MaxNumValues - 1, so the
+                  lower bound is the largest entry;
+              (c) none of the three flags  => rhs_index == lhs_index + 1, so no entry
+                  lies between the two bounds and a present key cannot be passed over.
+            `middle` is boolean because `exclusion_test` is range-checked to 1 bit.
 
-            DEPTH. `get_object` / `get_array` only change `self.root_id`, which
-            `key_exists_impl` passes as `parent_id`, so the target is
-            `keyhash + root_id * 2^224`: keys of every object in the record live in
-            the same sorted list, grouped by `parent_id` in the high bits.
-            Proving non-membership in the whole list implies non-membership in the
-            group, so the argument holds at every depth.
+            PADDING. Unused slots of `key_data` hold 0, so they all hash to the same
+            constant (an empty key, array_index 0, parent_id 0), and `keymap.nr` forces
+            one entry to 0. The sorted list is therefore 0, then a run of equal padding
+            entries, then the real keys: the smallest real key is not at index 0, and
+            equal adjacent entries are common. Two consequences:
+              * (c) means adjacent in `key_hashes`, not adjacent among real keys. The
+                hint `search_for_key_in_map` returns the last index of the largest
+                entry below the target, so the two indices it names are consecutive
+                even when that entry is repeated;
+              * anchoring (a) to index 0 costs an honest prover nothing:
+                key_hashes[0] is the forced 0, and a target whose `parent_id` names a
+                container (identity 1 or more) is at least 2^224, so an honest witness
+                never takes (a), and a forged one must prove `target < 0`.
+            Padding entries are below 2^224 (parent_id 0), so no such target equals
+            one.
+
+            DEPTH. `get_object` and `get_array` change only `self.root_id`, which
+            `key_exists_impl` passes as `parent_id`, so its target is
+            `keyhash + root_id * 2^224`: the keys of every object in the record share
+            one sorted list, grouped by `parent_id` in the high bits. Non-membership in
+            the whole list implies non-membership in the group, so the argument holds
+            at every depth.
         */
         let middle = 1 - exclusion_test;
         let lhs_index_f = search_result.lhs_index as Field;
