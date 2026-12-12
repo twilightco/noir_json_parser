@@ -32,8 +32,13 @@ impl KeyIndexData {
     }
 
     pub(crate) fn from_field(packed: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` range-checks every part and recomposes `packed` from them
         let result = unsafe { KeyIndexData::__from_field(packed) };
+        KeyIndexData::from_field_inner(packed, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `packed`.
+    pub(crate) fn from_field_inner(packed: Field, result: Self) -> Self {
         // checks that array_index is in range
         result.array_index.assert_max_bit_size::<16>();
         // checks that json_length is in range

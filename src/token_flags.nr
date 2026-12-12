@@ -54,9 +54,14 @@ impl TokenFlags {
     /// Convert a Field element that contains a packed TokenFlags object into a real TokenFlags object
     pub(crate) fn from_field(f: Field) -> Self {
         // 10 gates
-        // Safety: check the comments below
+        // Safety: `from_field_inner` checks the flags recompose `f`
         let r = unsafe { TokenFlags::__from_field(f) };
+        TokenFlags::from_field_inner(f, r)
+    }
 
+    /// The constrained core of `from_field`, taking the hint's flags. Each flag is a
+    /// bool at its own power of 256, so the flags that recompose `f` are unique.
+    pub(crate) fn from_field_inner(f: Field, r: Self) -> Self {
         // asserts the relation of r and f
         assert(r.to_field() == f);
         r
