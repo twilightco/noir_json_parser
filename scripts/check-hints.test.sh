@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# check_hints: scripts/check-hints.sh fails on any hint call that constrained code
+# makes, in whatever form, without its tampered-hint test function, and passes
+# when every hint has one. A hint called only from a #[test] function, or one that
+# returns nothing, needs no test function.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+check="$root/scripts/check-hints.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+passed=0
+failed=0
+
+# A package whose library calls one hint, `__halve`, in a constrained wrapper.
+package() {
+  local dir="$work/$1"
+  mkdir -p "$dir/src/tests"
+  cat > "$dir/src/halve.nr" <<'NR'
+pub fn halve(x: Field) -> Field {
+    // Safety: the result is checked by `halve_core`.
+    let y = unsafe { __halve(x) };
+    halve_core(x, y)
+}
+
+pub fn halve_core(x: Field, y: Field) -> Field {
+    assert(y + y == x, "half does not double back");
+    y
+}
+
+unconstrained fn __halve(x: Field) -> Field {
+    x / 2
+}
+NR
+  printf '%s\n' "$2" > "$dir/src/tests/hints.nr"
+  echo "$dir"
+}
+
+# A package with library `$2` in src/lib.nr and tests `$3` in src/tests/hints.nr.
+package_with() {
+  local dir="$work/$1"
+  mkdir -p "$dir/src/tests"
+  printf '%s\n' "$2" > "$dir/src/lib.nr"
+  printf '%s\n' "$3" > "$dir/src/tests/hints.nr"
+  echo "$dir"
+}
+
+# A tampered-hint test for hint `$1`.
+tested_by() {
+  printf '#[test(should_fail_with = "tampered")]\nfn tampered_hint_refused_%s() {}\n' "$1"
+}
+
+# row <name> <expected exit> <expected output, empty for none> <command...>
+row() {
+  local name="$1" want_exit="$2" want_out="$3"
+  shift 3
+  local out got_exit=0
+  out="$("$@" 2>&1)" || got_exit=$?
+  if [[ "$got_exit" == "$want_exit" ]] &&
+    { [[ -z "$want_out" && -z "$out" ]] || [[ -n "$want_out" && "$out" == *"$want_out"* ]]; }; then
+    passed=$((passed + 1))
+  else
+    failed=$((failed + 1))
+    echo "FAIL check_hints row \"$name\": exit $got_exit (want $want_exit), output:" >&2
+    echo "$out" >&2
+  fi
+}
+
+untested="$(package untested '')"
+row "fixture with an untested hint fails naming it" 1 "src/halve.nr:3: hint __halve" \
+  bash "$check" "$untested"
+
+named_in_body="$(package named_in_body '#[test(should_fail_with = "half does not double back")]
+fn halve_refused() {
+    // tampered_hint_refused_halve
+    let _ = crate::halve::halve_core(4, 3);
+}')"
+row "fixture whose hint is named only inside another function's body fails" 1 "hint __halve" \
+  bash "$check" "$named_in_body"
+
+tested="$(package tested '#[test(should_fail_with = "half does not double back")]
+fn tampered_hint_refused_halve() {
+    let _ = crate::halve::halve_core(4, 3);
+}')"
+row "fixture with every hint tested passes" 0 "" bash "$check" "$tested"
+
+let_bound="$(package_with let_bound 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe {
+        let t = __a(x);
+        t
+    }
+}' '')"
+row "a hint bound by let inside its unsafe block fails" 1 "hint __a" bash "$check" "$let_bound"
+
+block_comment="$(package_with block_comment 'pub fn f(x: Field) -> Field {
+    unsafe { /* Safety: checked by the caller. */ __b(x) }
+}' '')"
+row "a hint after a block comment inside its unsafe block fails" 1 "hint __b" bash "$check" "$block_comment"
+
+turbofish="$(package_with turbofish 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { helpers::__c::<Foo<3>, [u8; 2]>(x) }
+}' '')"
+row "a hint whose turbofish nests generics fails" 1 "hint __c" bash "$check" "$turbofish"
+
+method="$(package_with method 'impl Thing {
+    pub fn f(self, x: Field) -> Field {
+        // Safety: checked by the caller.
+        unsafe {
+            self
+                .__d(
+                    x,
+                )
+        }
+    }
+}' '')"
+row "a hint called as a method across lines fails" 1 "hint __d" bash "$check" "$method"
+
+second="$(package_with second 'pub fn f(x: Field) -> (Field, Field) {
+    // Safety: checked by the caller.
+    unsafe { (__e(x), __f(x)) }
+}' "$(tested_by e)")"
+row "a second hint in one unsafe block fails" 1 "hint __f" bash "$check" "$second"
+
+commented_test="$(package_with commented_test 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { __g(x) }
+}' "/*
+$(tested_by g)
+*/")"
+row "a tampered-hint test inside a block comment does not count" 1 "hint __g" bash "$check" "$commented_test"
+
+every_form="$(package_with every_form 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe {
+        let t = __a(x);
+        /* a comment */ __b(t);
+        helpers::__c::<Foo<3>>(x);
+        self
+            .__d(x);
+        (__e(x), __f(x))
+    }
+}' "$(for h in a b c d e f; do tested_by "$h"; done)")"
+row "fixture with every swept form tested passes" 0 "" bash "$check" "$every_form"
+
+raw_string="$(package_with raw_string 'pub fn greeting() -> str<2> {
+    r"hi"
+}' '')"
+row "a raw string in library code is refused" 1 "src/lib.nr:2: raw string" bash "$check" "$raw_string"
+
+raw_quote="$(package_with raw_quote 'pub fn f(x: Field) -> Field {
+    let _s = r#"a"b"#;
+    // Safety: checked by the caller.
+    unsafe { __a(x) }
+}' '')"
+row "a raw string holding a quote is refused" 1 "src/lib.nr:2: raw string" bash "$check" "$raw_quote"
+
+raw_fake_test="$(package_with raw_fake_test 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { __a(x) }
+}' '#[test]
+fn fixture() {
+    let _s = r##"#[test(should_fail_with = "x")] fn tampered_hint_refused_a() {}"##;
+}')"
+row "a raw string holding a fake tampered_hint_refused_ declaration is refused" 1 \
+  "src/tests/hints.nr:3: raw string" bash "$check" "$raw_fake_test"
+
+in_test="$(package_with in_test 'pub fn f(x: Field) -> Field {
+    x
+}
+
+#[test]
+fn table_generator() {
+    // Safety: test code
+    let _ = unsafe { __gen(1) };
+}' '')"
+row "a hint called only from a #[test] function in library code passes" 0 "" \
+  bash "$check" "$in_test"
+
+after_test="$(package_with after_test '#[test(should_fail_with = "x")]
+fn table_generator() {
+    // Safety: test code
+    let _ = unsafe { __gen(1) };
+}
+
+pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { __h(x) }
+}' '')"
+row "a hint called after a #[test] function in library code fails" 1 "src/lib.nr:9: hint __h" \
+  bash "$check" "$after_test"
+
+silent="$(package_with silent 'pub fn f(x: Field) {
+    // Safety: it only chooses an error message.
+    unsafe { __check(x) };
+}
+
+unconstrained fn __check(x: Field) {
+    assert(x != 0, "zero");
+}' '')"
+row "a hint declared with no return type passes" 0 "" bash "$check" "$silent"
+
+both="$(package_with both 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { __z(x) }
+}
+
+unconstrained fn __z(x: Field) -> Field {
+    x
+}
+
+mod other {
+    unconstrained fn __z(x: Field) {
+        assert(x != 0);
+    }
+}' '')"
+row "a hint named both with and without a return type fails" 1 "hint __z" bash "$check" "$both"
+
+row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
+
+echo "check_hints: $passed rows passed, $failed failed"
+[[ "$failed" == 0 ]]
