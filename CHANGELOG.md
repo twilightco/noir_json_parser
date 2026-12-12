@@ -2,17 +2,18 @@
 
 ## 0.4.1-twilight.3 (Twilight fork, 2026-12-12)
 
-Tests and CI only. No constraint changes: a consumer circuit compiles to the same program.
+No public API or constraint changes. Library code is split into `pub(crate)` constrained cores that tests can reach. A consumer circuit keeps its gate count and verification key. Its bytecode and program hash change, because some hint calls now run before the checks that bind them.
 
 ### Tests
 
 * Every unconstrained hint that constrained code calls has a constrained core that takes the hint's output, and a `tampered_hint_refused_<hint>` row that hands the core a tampered output and expects a refusal. The rows cover the field decoders, the transcript builder, the missing-token capture, the root-entry lookup, the key map, the root key list, `__divmod`, `__slice_field` and the key sort.
 * `capture_missing_tokens_tail_refused` hands the token capture a whitespace-only record. It fails if the check that the transcript tail is empty is removed.
 * The key sort is a fork-side core (`src/key_sort.nr`). It runs the same order and shuffle checks as `noir_sort`, so a tampered sort hint can be tested.
+* Two rows the 0.4.1-twilight.2 notes cite are renamed: `lookup_target_checked_forged_not_found_witness` is now `tampered_hint_refused_search_for_key_in_map`, and `lookup_target_checked_parent_hint_points_at_another_object` is now `tampered_hint_refused_container_entry_index`.
 
 ### CI
 
-* `scripts/check-hints.sh`, run by a new `hints` job, refuses a hint call that has no tampered-hint row. A hint called through a type is keyed by that type.
+* `scripts/check-hints.sh`, run by a new `hints` job, refuses a hint call that has no tampered-hint row. A hint called through a type is keyed by that type. The gate also refuses the forms its scan cannot follow: a raw string, a call whose callee is not a name, and library code that names a tests module other than to declare it.
 
 ### Removed
 
