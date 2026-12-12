@@ -28,7 +28,7 @@ fn object_entry() -> JSONEntry {
 }
 
 #[test(should_fail_with = "Failed constraint")]
-fn tampered_hint_refused_from_field() {
+fn tampered_hint_refused_from_field_json_entry() {
     let honest = object_entry();
     let mut parts = honest;
     parts.num_children += 1;
@@ -36,7 +36,7 @@ fn tampered_hint_refused_from_field() {
 }
 
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn tampered_hint_refused_from_field_unit_moved() {
+fn tampered_hint_refused_from_field_json_entry_unit_moved() {
     let honest = object_entry();
     let mut parts = honest;
     parts.id += TWO_POW_16;
@@ -57,13 +57,13 @@ fn child_pointer_split() -> (Field, Field, Field, Field) {
 }
 
 #[test(should_fail_with = "Failed constraint")]
-fn tampered_hint_refused_split_child_pointer_from_field() {
+fn tampered_hint_refused_split_child_pointer_from_field_json_entry() {
     let (f, lo, child_pointer, hi) = child_pointer_split();
     let _ = JSONEntry::extract_child_pointer_inner(f, lo, child_pointer, hi + 1);
 }
 
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn tampered_hint_refused_split_child_pointer_from_field_unit_moved() {
+fn tampered_hint_refused_split_child_pointer_from_field_json_entry_unit_moved() {
     let (f, lo, child_pointer, hi) = child_pointer_split();
     let _ = JSONEntry::extract_child_pointer_inner(f, lo + TWO_POW_80, child_pointer - 1, hi);
 }

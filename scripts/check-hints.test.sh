@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # check_hints: scripts/check-hints.sh fails on any hint call that constrained code
 # makes, in whatever form, without its tampered-hint test function, and passes
-# when every hint has one. A hint that returns nothing, called by its plain name,
-# needs no test function.
+# when every hint has one. A call through a type needs the test named for that
+# type. A hint that returns nothing, called by its plain name, needs no test
+# function.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -235,6 +236,37 @@ mod m {
 }' '')"
 row "a method call sharing its name with a hint that returns nothing fails" 1 "src/lib.nr:3: hint sq" \
   bash "$check" "$method_to_silent"
+
+type_path="$(package_with type_path 'impl JSONThing {
+    pub fn decode(x: Field) -> Field {
+        // Safety: checked by the caller.
+        unsafe { JSONThing::__decode(x) }
+    }
+}' "$(tested_by decode)")"
+row "a Type::__hint call needs the test named for its type, not the bare hint" 1 \
+  "src/lib.nr:4: hint __decode has no #[test(should_fail_with = ...)] fn tampered_hint_refused_decode_json_thing" \
+  bash "$check" "$type_path"
+
+typed_forms="$(package_with typed_forms 'impl<let N: u32> JSONThing<N> {
+    pub fn decode(x: impl Into<Field>) -> Field {
+        // Safety: checked by the caller.
+        unsafe { Self::__decode(x) }
+    }
+}
+
+impl<let N: u32> Decode for OtherThing<N> {
+    fn decode(x: Field) -> Field {
+        // Safety: checked by the caller.
+        unsafe { Self::__decode(x) }
+    }
+}
+
+pub fn wrapped(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { Wrapper::<3>::__decode(x) }
+}' "$(for h in decode_json_thing decode_other_thing decode_wrapper; do tested_by "$h"; done)")"
+row "Self:: in an impl, and a type with a turbofish, pass with the tests named for their types" 0 "" \
+  bash "$check" "$typed_forms"
 
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 

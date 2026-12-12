@@ -18,6 +18,12 @@
 #   #[test(should_fail_with = "...")]
 #   fn tampered_hint_refused_name() { ... }
 #
+# A hint called through a type, `Type::__name` or `Self::__name` inside
+# `impl Type`, needs `tampered_hint_refused_name_type` instead, the type's name
+# in snake case: types share hint names such as `__from_field`, and each needs
+# its own test. `JSONEntry::__from_field` needs
+# `tampered_hint_refused_from_field_json_entry`.
+#
 # A hint declared in the package with no return type, and called by its plain
 # name, needs no test: it returns nothing a prover could replace, and only
 # chooses an error message. A path or method call can reach another function of
@@ -47,6 +53,9 @@ TEST_FN = re.compile(
     r"(?:pub(?:\([a-z]+\))?\s+)?(?:unconstrained\s+)?fn\s+tampered_hint_refused_(\w+)\s*[<(]"
 )
 IDENT = re.compile(r"[A-Za-z_]\w*")
+QUALIFIER = re.compile(r"(\w+)\s*(?:::\s*<[^;{}]*>\s*)?::\s*$")
+IMPL = re.compile(r"\bimpl\b")
+WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 RAW_STRING = re.compile(r'r(#*)"')
 DECLARATION = re.compile(r"\bunconstrained\s+fn\s+(\w+)")
 NOT_CALLS = {"if", "while", "for", "match", "return", "in", "let", "mut", "else"}
@@ -154,6 +163,34 @@ def plain(code: str, offset: int) -> bool:
     return not code[:offset].rstrip().endswith(("::", "."))
 
 
+def impls(code: str):
+    """(start, end, type) of the body of every impl block, `type` the one it is
+    for, in order. An `impl Trait` parameter or return type yields a span inside
+    its function; the impl block holding that function starts first."""
+    for match in IMPL.finditer(code):
+        i = skip_space(code, match.end())
+        if code.startswith("<", i):
+            i = skip_generics(code, i)
+        brace = code.find("{", i)
+        name = IDENT.search(re.split(r"\bfor\b", code[i:brace])[-1])
+        if brace >= 0 and name:
+            yield brace, close(code, brace, "{}"), name.group()
+
+
+def key(code: str, offset: int, hint: str, blocks: list) -> str:
+    """The name after `tampered_hint_refused_` that the hint call at `offset`
+    needs: the hint's own, then its type's in snake case when a type qualifies
+    the call."""
+    name = hint.lstrip("_")
+    match = QUALIFIER.search(code, max(0, offset - 256), offset)
+    if not match or not match.group(1)[0].isupper():
+        return name
+    owner = match.group(1)
+    if owner == "Self":
+        owner = next((t for s, e, t in blocks if s <= offset < e), owner)
+    return f"{name}_{WORD_BOUNDARY.sub('_', owner).lower()}"
+
+
 def close(code: str, i: int, pair: str) -> int:
     """From the opening bracket of `pair` at `i`, the index after its match."""
     depth = 0
@@ -199,20 +236,22 @@ for package in sys.argv[1:]:
                 (returning if returns else silent).add(declared)
             if is_test_file(os.path.relpath(path, src)):
                 continue
+            blocks = list(impls(masked))
             for start, end in unsafe_blocks(masked):
                 for offset, hint in calls(masked, start, end):
                     line = masked.count("\n", 0, offset) + 1
-                    hints.append((path, line, hint, plain(masked, offset)))
+                    needs = key(masked, offset, hint, blocks)
+                    hints.append((path, line, hint, plain(masked, offset), needs))
     for path, line in raw_strings:
         print(f"{os.path.relpath(path)}:{line}: raw string; write it as a plain string")
         failed = True
-    for path, line, hint, unqualified in hints:
+    for path, line, hint, unqualified, needs in hints:
         if unqualified and hint in silent and hint not in returning:
             continue
-        if hint.lstrip("_") not in tested:
+        if needs not in tested:
             print(
                 f"{os.path.relpath(path)}:{line}: hint {hint} has no "
-                f"#[test(should_fail_with = ...)] fn tampered_hint_refused_{hint.lstrip('_')}"
+                f"#[test(should_fail_with = ...)] fn tampered_hint_refused_{needs}"
             )
             failed = True
 sys.exit(1 if failed else 0)

@@ -48,7 +48,7 @@ fn report_as_object(t: Field) {
 }
 
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn tampered_hint_refused_extract_entry_type_id_and_parent_index_from_field() {
+fn tampered_hint_refused_extract_entry_type_id_and_parent_index_from_field_json_entry() {
     report_as_object(ARRAY_TYPE);
 }
 
