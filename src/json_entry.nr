@@ -86,14 +86,6 @@ impl JSONEntry {
         }
     }
 
-    unconstrained fn __extract_parent_index_from_field(f: Field) -> (Field, Field, Field) {
-        let entry = JSONEntry::from_field(f);
-        let low = entry.id;
-        let mid = entry.parent_index;
-        let hi = (f - low - mid * 0x10000) / 0x100000000;
-        (low, mid, hi)
-    }
-
     unconstrained fn __split_child_pointer_from_field(f: Field) -> (Field, Field, Field) {
         let entry = JSONEntry::from_field(f);
         let child_pointer = entry.child_pointer;
@@ -130,13 +122,6 @@ impl JSONEntry {
             "child pointer was already initialized",
         );
         f + child_pointer * 0x100000000000000000000
-    }
-    unconstrained fn __extract_entry_type_and_id_from_field(f: Field) -> (Field, Field, Field) {
-        let entry = JSONEntry::from_field(f);
-        let id = entry.id;
-        let entry_type = entry.entry_type;
-        let mid = (f - id - entry_type * 0x100000000000000000000000000000000000000) / 0x10000;
-        (id, mid, entry_type)
     }
     unconstrained fn __extract_entry_type_id_and_parent_index_from_field(
         f: Field,
@@ -193,26 +178,6 @@ impl JSONEntry {
         );
 
         (id, parent_index, entry_type)
-    }
-    fn extract_entry_type_and_id_from_field(f: Field) -> (Field, Field) {
-        let (id, mid, entry_type) = unsafe { JSONEntry::__extract_entry_type_and_id_from_field(f) };
-        id.assert_max_bit_size::<16>(); // 1.5
-        entry_type.assert_max_bit_size::<16>(); // 1.5
-        mid.assert_max_bit_size::<136>(); // 5.5
-        assert(id + mid * 0x10000 + entry_type * 0x100000000000000000000000000000000000000 == f);
-        (id, entry_type)
-    }
-
-    fn extract_parent_index_from_field(f: Field) -> Field {
-        // Safety: we check all the outputs are in the correct range and we can construct the input from the outputs of the decomposition
-        let (low, parent_index, hi) = unsafe { JSONEntry::__extract_parent_index_from_field(f) };
-
-        low.assert_max_bit_size::<16>(); // 1.75
-        hi.assert_max_bit_size::<128>(); // 5.5
-        parent_index.assert_max_bit_size::<16>(); // 1.75
-        assert(low + parent_index * 0x10000 + hi * 0x100000000 == f); // 1
-        // 10 gates?
-        parent_index
     }
     unconstrained fn __from_field(f: Field) -> Self {
         let bytes: [u8; 20] = f.to_be_bytes(); // 10.5 gates
