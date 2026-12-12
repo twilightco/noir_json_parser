@@ -7,5 +7,6 @@ mod array_index;
 mod decoders;
 mod lookup;
 mod low_bits;
+mod packed_slices;
 mod root;
 mod transcript;

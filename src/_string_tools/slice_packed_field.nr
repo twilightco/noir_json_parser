@@ -459,7 +459,7 @@ global PATH_LOOKUP: [[bool; 5]; 32] = [
  * some of the chunks will describe the bytes [0, ..., num_bytes - 1]
  * some of the chunks will describe the bytes [num_bytes, ..., 31]
  **/
-unconstrained fn __slice_field(f: Field, num_bytes: u32) -> [Field; 5] {
+pub(crate) unconstrained fn __slice_field(f: Field, num_bytes: u32) -> [Field; 5] {
     let head_path = PATH_LOOKUP[num_bytes];
     let bytes: [u8; 32] = f.to_be_bytes();
     let bytes = bytes.map(|b: u8| b as Field);
@@ -565,9 +565,14 @@ unconstrained fn __divmod(numerator: u16, denominator: u16) -> (u16, u16) {
  *        we know the quotient will fit into a 14 bit range check which will save us some fractional gates
  **/
 fn divmod_31(numerator: u16) -> (u16, u16) {
-    // Safety: we check the bit lengths of qf and rf and their relation to the numerator with assertions later
+    // Safety: `divmod_31_inner` range-checks the quotient and remainder and recomposes
+    // `numerator` from them
     let (quotient, remainder) = unsafe { __divmod(numerator, 31) };
+    divmod_31_inner(numerator, quotient, remainder)
+}
 
+/// The constrained core of `divmod_31`, taking the hint's quotient and remainder.
+pub(crate) fn divmod_31_inner(numerator: u16, quotient: u16, remainder: u16) -> (u16, u16) {
     let qf = quotient as Field;
     let rf = remainder as Field;
 
@@ -604,8 +609,13 @@ pub fn get_last_limb_path<let OutputFields: u32>(last_limb_index: Field) -> [boo
  * @details cost 46 gates
  **/
 pub fn slice_field(f: Field, num_bytes: u32) -> (Field, Field) {
-    // Safety: we check the bit lengths of the chunks with assertions later
+    // Safety: `slice_field_inner` range-checks every chunk and recomposes `f` from them
     let chunks = unsafe { __slice_field(f, num_bytes) };
+    slice_field_inner(f, num_bytes, chunks)
+}
+
+/// The constrained core of `slice_field`, taking the hint's chunks of `f`.
+pub(crate) fn slice_field_inner(f: Field, num_bytes: u32, chunks: [Field; 5]) -> (Field, Field) {
     chunks[0].assert_max_bit_size::<8>(); // 1.25 gates
     chunks[1].assert_max_bit_size::<16>(); // 1.5 gates
     chunks[2].assert_max_bit_size::<32>(); // 1.75 gates
