@@ -1,8 +1,7 @@
-use crate::_comparison_tools::lt::assert_lte_240_bit;
-use crate::_comparison_tools::lt::lte_field_240_bit;
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 use crate::json_tables::TOKEN_ENDS_OBJECT_OR_ARRAY;
+use crate::key_sort::sort_key_hashes;
 use crate::keyhash::FieldHasher;
 
 use crate::utils::cast_num_to_u32;
@@ -83,7 +82,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
         self.json_entries_packed[MaxNumValues - 1] = JSONEntryPacked::default();
         // when updating identity_to_json_map we are relying on the fact that we can update sorted entry 0? maybe? oof document better
-        let sort_result = noir_sort::sort_advanced(hashlist, lte_field_240_bit, assert_lte_240_bit);
+        let sort_result = sort_key_hashes(hashlist);
 
         let mut sorted_entries: [JSONEntryPacked; MaxNumValues] =
             [JSONEntryPacked::default(); MaxNumValues];

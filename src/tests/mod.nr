@@ -3,6 +3,7 @@ mod empty_record;
 mod entry_type;
 mod escaped_keys;
 mod getters;
+mod key_sort;
 mod array_index;
 mod decoders;
 mod lookup;

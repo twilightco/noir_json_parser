@@ -517,8 +517,8 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             SORTED LIST. `self.key_hashes` is sorted non-decreasing:
                 key_hashes[i] <= key_hashes[i + 1]  for every i in 0..MaxNumValues - 1.
             `keymap.nr:compute_keyhash_and_sort_json_entries` establishes it: it sorts
-            `hashlist` with `noir_sort::sort_advanced`, whose constrained part proves
-            (a) that `sorted` is a permutation of `hashlist` (`get_shuffle_indices`,
+            `hashlist` with `key_sort.nr:sort_key_hashes`, whose constrained part proves
+            (a) that `sorted` is a permutation of `hashlist` (its shuffle indices,
             proved in both directions) and (b) `assert_lte_240_bit(sorted[i],
             sorted[i + 1])` over every adjacent pair. Every entry of `hashlist` is a
             200-bit key hash plus a 16-bit `array_index` at 2^208 plus a 16-bit

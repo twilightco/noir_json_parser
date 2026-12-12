@@ -3,6 +3,7 @@ mod enums;
 mod json;
 mod json_tables;
 mod keymap;
+mod key_sort;
 mod json_entry;
 mod transcript_entry;
 pub(crate) mod _string_tools;

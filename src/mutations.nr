@@ -245,7 +245,7 @@ fn honest_record_has_no_duplicate_keys() {
 // the 240-bit comparators
 // ---------------------------------------------------------------------------------
 //
-// `noir_sort` is handed `lte_field_240_bit` as its comparator, so the ordering of
+// The key sort orders with `lte_field_240_bit` and `assert_lte_240_bit`, so the ordering of
 // `key_hashes` -- which is what makes the binary-search-free key lookup sound -- rests
 // on this range check and nothing else. The core takes the predicate, so a lie is easy
 // to express here.
@@ -403,16 +403,16 @@ fn keys_differing_in_the_last_byte_at_capacity_do_not_collide() {
 // the range the sort comparator is only correct inside
 // ---------------------------------------------------------------------------------
 //
-// `noir_sort::sort_advanced` gives two guarantees: `sorted` is a permutation of the
-// input (`get_shuffle_indices` asserts, for every i, that some slot holds i -- a
-// surjection of a finite set onto itself, so a bijection -- and that
-// `rhs[indices[i]] == lhs[i]`), and `assert_lte_240_bit` holds on every adjacent pair.
+// The key sort, `sort_key_hashes`, gives two guarantees: `sorted` is a permutation of
+// the input (it asserts, for every i, that some slot holds i -- a surjection of a finite
+// set onto itself, so a bijection -- and that `sorted[indices[i]] == input[i]`), and
+// `assert_lte_240_bit` holds on every adjacent pair.
 //
 // The second one only *orders* anything while the values stay well below the field
 // modulus. `assert_lte_240_bit(x, y)` checks that `y - x` fits in 240 bits; for
 // x, y < 2^240 a negative difference wraps to about 2^254 and does not fit, so the check
 // means `x <= y` as integers. That is the whole argument, and it rests on a range
-// nothing in `noir_sort` enforces.
+// nothing in the sort enforces.
 //
 // It holds here by construction: an entry is a 200-bit hash, plus a 16-bit array index
 // at 2^208, plus a 16-bit parent identity at 2^224, so it is under 2^240. This test is
@@ -502,89 +502,11 @@ fn unescape_leaves_a_unicode_escape_alone() {
     assert_eq(v.get(1), 117); // "u"
 }
 
-// ---------------------------------------------------------------------------------
-// the shuffle argument
-// ---------------------------------------------------------------------------------
-//
-// `noir_sort::sort_advanced` gives "sorted is a permutation of input" by way of
-// `noir_check_shuffle::get_shuffle_indices`, whose whole constrained content is two
-// loops. The hint is internal to that crate, so the lie cannot be told through its API;
-// the two loops are reproduced here instead, exactly as they stand in the pinned
-// version, and lied to directly.
-//
-// Reproduction can drift from the original. Two things bound that risk: the dependency
-// is pinned by tag in `Nargo.toml`, and `sort_advanced_really_permutes` below exercises
-// the real code path on a real record, so a change in the dependency that broke the
-// property would fail there even if this reproduction went stale.
-
-/// `get_shuffle_indices`, with the permutation and its inverse supplied rather than
-/// hinted. `inverse` stands in for the crate's `__get_index`.
-fn shuffle_check_with_forced_indices<let N: u32>(
-    lhs: [Field; N],
-    rhs: [Field; N],
-    shuffle_indices: [u32; N],
-    inverse: [u32; N],
-) {
-    // every index in [0, N) is in the image of `shuffle_indices`...
-    for i in 0..N {
-        assert_eq(shuffle_indices[inverse[i]], i);
-    }
-    // ...and `rhs` is `lhs` under it
-    for i in 0..N {
-        assert_eq(rhs[shuffle_indices[i]], lhs[i]);
-    }
-}
-
-#[test]
-fn shuffle_accepts_an_honest_permutation() {
-    let lhs: [Field; 4] = [10, 20, 30, 40];
-    let rhs: [Field; 4] = [30, 10, 40, 20];
-    // lhs[0] -> rhs[1], lhs[1] -> rhs[3], lhs[2] -> rhs[0], lhs[3] -> rhs[2]
-    shuffle_check_with_forced_indices(lhs, rhs, [1, 3, 0, 2], [2, 0, 3, 1]);
-}
-
-/// The lie that matters: an index array that is not injective. Two inputs claim the same
-/// output slot, which leaves one slot unclaimed -- so a value can be dropped and another
-/// duplicated, and `key_hashes` stops being a permutation of the real hashes. The first
-/// loop catches it because the unclaimed index has no preimage to witness.
-#[test(should_fail)]
-fn mutate_shuffle_with_a_non_injective_index_array_is_rejected() {
-    let lhs: [Field; 4] = [10, 20, 30, 40];
-    let rhs: [Field; 4] = [10, 10, 30, 40];
-    // slot 1 is claimed twice, slot 3 never
-    shuffle_check_with_forced_indices(lhs, rhs, [0, 1, 2, 1], [0, 1, 2, 3]);
-}
-
-/// The same, with the inverse chosen to try to cover the gap. There is no choice that
-/// works: `inverse[3]` must point at a slot holding 3, and none does.
-#[test(should_fail)]
-fn mutate_shuffle_cannot_be_rescued_by_a_different_inverse() {
-    let lhs: [Field; 4] = [10, 20, 30, 40];
-    let rhs: [Field; 4] = [10, 10, 30, 40];
-    shuffle_check_with_forced_indices(lhs, rhs, [0, 1, 2, 1], [0, 3, 2, 0]);
-}
-
-/// A genuine permutation, but `rhs` is not `lhs` under it: the second loop catches it.
-#[test(should_fail)]
-fn mutate_shuffle_with_a_value_swapped_is_rejected() {
-    let lhs: [Field; 4] = [10, 20, 30, 40];
-    let rhs: [Field; 4] = [30, 10, 40, 99]; // 20 became 99
-    shuffle_check_with_forced_indices(lhs, rhs, [1, 3, 0, 2], [2, 0, 3, 1]);
-}
-
-/// An out-of-range index is a failed bounds check, not a wrap.
-#[test(should_fail)]
-fn mutate_shuffle_with_an_out_of_range_index_is_rejected() {
-    let lhs: [Field; 4] = [10, 20, 30, 40];
-    let rhs: [Field; 4] = [30, 10, 40, 20];
-    shuffle_check_with_forced_indices(lhs, rhs, [1, 3, 0, 4], [2, 0, 3, 1]);
-}
-
-/// The real path, on a real record: whatever `sort_advanced` returned, it is sorted and
-/// it holds exactly the multiset the parser put in. Checked by counting each input value
+/// The real path, on a real record: whatever the key sort's hints returned, the list is
+/// sorted and holds exactly the multiset the parser put in. Checked by counting each input value
 /// in the output, which needs no hint of its own.
 #[test]
-fn sort_advanced_really_permutes() {
+fn key_sort_really_permutes() {
     let json = record();
     let sorted = json.key_hashes;
     let unsorted = json.compute_key_hashlist();
