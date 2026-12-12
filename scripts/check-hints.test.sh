@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # check_hints: scripts/check-hints.sh fails on any hint call that constrained code
 # makes, in whatever form, without its tampered-hint test function, and passes
-# when every hint has one. A hint called only from a #[test] function, or one that
-# returns nothing, needs no test function.
+# when every hint has one. A hint that returns nothing needs no test function.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -167,30 +166,22 @@ fn fixture() {
 row "a raw string holding a fake tampered_hint_refused_ declaration is refused" 1 \
   "src/tests/hints.nr:3: raw string" bash "$check" "$raw_fake_test"
 
-in_test="$(package_with in_test 'pub fn f(x: Field) -> Field {
-    x
+test_fn_called="$(package_with test_fn_called 'pub fn uses_a_test_fn(x: Field) -> Field {
+    helper(x)
 }
 
 #[test]
-fn table_generator() {
-    // Safety: test code
-    let _ = unsafe { __gen(1) };
-}' '')"
-row "a hint called only from a #[test] function in library code passes" 0 "" \
-  bash "$check" "$in_test"
-
-after_test="$(package_with after_test '#[test(should_fail_with = "x")]
-fn table_generator() {
-    // Safety: test code
-    let _ = unsafe { __gen(1) };
+fn helper(x: Field) -> Field {
+    // Safety: probe
+    let y = unsafe { __double(x) };
+    y
 }
 
-pub fn f(x: Field) -> Field {
-    // Safety: checked by the caller.
-    unsafe { __h(x) }
+unconstrained fn __double(x: Field) -> Field {
+    x * 2
 }' '')"
-row "a hint called after a #[test] function in library code fails" 1 "src/lib.nr:9: hint __h" \
-  bash "$check" "$after_test"
+row "a hint in a #[test] function that library code calls fails" 1 "src/lib.nr:8: hint __double" \
+  bash "$check" "$test_fn_called"
 
 silent="$(package_with silent 'pub fn f(x: Field) {
     // Safety: it only chooses an error message.

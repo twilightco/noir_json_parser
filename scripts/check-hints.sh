@@ -11,8 +11,9 @@
 # however it is spread over lines. Keep anything else out of the block.
 #
 # Library code is every file under the package's src/ outside a tests/
-# directory or a tests.nr, and outside the body of a `#[test]` function. Each
-# hint `__name` needs, somewhere in src/, a test function declared as
+# directory or a tests.nr, `#[test]` functions included: library code can call
+# one. Keep test code in a tests/ directory or a tests.nr. Each hint `__name`
+# needs, somewhere in src/, a test function declared as
 #
 #   #[test(should_fail_with = "...")]
 #   fn tampered_hint_refused_name() { ... }
@@ -45,8 +46,6 @@ TEST_FN = re.compile(
 )
 IDENT = re.compile(r"[A-Za-z_]\w*")
 RAW_STRING = re.compile(r'r(#*)"')
-TEST_ATTR = re.compile(r"#\[test\b")
-FN = re.compile(r"\bfn\b")
 DECLARATION = re.compile(r"\bunconstrained\s+fn\s+(\w+)")
 NOT_CALLS = {"if", "while", "for", "match", "return", "in", "let", "mut", "else"}
 
@@ -158,16 +157,6 @@ def close(code: str, i: int, pair: str) -> int:
     return i
 
 
-def test_bodies(code: str):
-    """(start, end) of the body of every function with a `#[test...]` attribute."""
-    for match in TEST_ATTR.finditer(code):
-        fn = FN.search(code, match.end())
-        if fn:
-            start = code.find("{", fn.end())
-            if start >= 0:
-                yield start, close(code, start, "{}")
-
-
 def declarations(code: str):
     """(name, returns a value) of every unconstrained function declared in `code`."""
     for match in DECLARATION.finditer(code):
@@ -202,11 +191,9 @@ for package in sys.argv[1:]:
                 (returning if returns else silent).add(declared)
             if is_test_file(os.path.relpath(path, src)):
                 continue
-            skipped = list(test_bodies(masked))
             for start, end in unsafe_blocks(masked):
                 for offset, hint in calls(masked, start, end):
-                    if not any(s <= offset < e for s, e in skipped):
-                        hints.append((path, masked.count("\n", 0, offset) + 1, hint))
+                    hints.append((path, masked.count("\n", 0, offset) + 1, hint))
     for path, line in raw_strings:
         print(f"{os.path.relpath(path)}:{line}: raw string; write it as a plain string")
         failed = True
