@@ -17,8 +17,11 @@
 #
 # Library code is every file under the package's src/ outside a tests/
 # directory or a tests.nr, `#[test]` functions included: library code can call
-# one. Keep test code in a tests/ directory or a tests.nr. Each hint `__name`
-# needs, somewhere in src/, a test function declared as
+# one. Keep test code in a tests/ directory or a tests.nr. Library code names a
+# `tests` module only to declare it, `mod tests;`: a path or an alias through
+# one is refused, since the scan does not read test files for hint calls.
+#
+# Each hint `__name` needs, somewhere in src/, a test function declared as
 #
 #   #[test(should_fail_with = "...")]
 #   fn tampered_hint_refused_name() { ... }
@@ -59,6 +62,7 @@ TEST_FN = re.compile(
 )
 IDENT = re.compile(r"[A-Za-z_]\w*")
 EXPRESSION_CALLEE = re.compile(r"(?:[)\]}]|(?<!\w)\d+)\s*\(")
+TESTS_MODULE = re.compile(r"\b(mod\s+)?tests\b")
 QUALIFIER = re.compile(r"(\w+)\s*(?:::\s*<[^;{}]*>\s*)?::\s*$")
 IMPL = re.compile(r"\bimpl\b")
 WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -245,6 +249,12 @@ for package in sys.argv[1:]:
                 (returning if returns else silent).add(declared)
             if is_test_file(os.path.relpath(path, src)):
                 continue
+            refused += [
+                (path, masked.count("\n", 0, match.start()) + 1,
+                 "library code names the tests module; only `mod tests;` may")
+                for match in TESTS_MODULE.finditer(masked)
+                if not match.group(1)
+            ]
             blocks = list(impls(masked))
             for start, end in unsafe_blocks(masked):
                 refused += [

@@ -3,7 +3,8 @@
 # makes, in whatever form, without its tampered-hint test function, and passes
 # when every hint has one. A call through a type needs the test named for that
 # type. A hint that returns nothing, called by its plain name, needs no test
-# function. It refuses a call inside an unsafe block whose callee is not a name.
+# function. It refuses a call inside an unsafe block whose callee is not a name,
+# and library code that names a tests module other than to declare it.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -317,6 +318,65 @@ pub fn f(x: Field) -> Field {
     (g)(fs[0](y))
 }' "$(tested_by h)")"
 row "a call through an expression outside an unsafe block passes" 0 "" bash "$check" "$outside_unsafe"
+
+# A package with library `$2` in src/main.nr and the test module `$3` in src/tests.nr.
+package_with_tests_module() {
+  local dir="$work/$1"
+  mkdir -p "$dir/src"
+  printf '%s\n' "$2" > "$dir/src/main.nr"
+  printf '%s\n' "$3" > "$dir/src/tests.nr"
+  echo "$dir"
+}
+
+test_helper='pub fn helper(x: Field) -> Field {
+    // Safety: probe
+    unsafe { __double(x) }
+}
+
+unconstrained fn __double(x: Field) -> Field {
+    x * 2
+}'
+
+tests_path="$(package_with_tests_module tests_path 'mod tests;
+
+fn main(x: Field) -> pub Field {
+    tests::helper(x)
+}' "$test_helper")"
+row "library code calling into a tests module is refused" 1 "src/main.nr:4: library code names the tests module" \
+  bash "$check" "$tests_path"
+
+tests_alias="$(package_with_tests_module tests_alias 'mod tests;
+use crate::tests as t;
+
+fn main(x: Field) -> pub Field {
+    t::helper(x)
+}' "$test_helper")"
+row "library code aliasing a tests module is refused" 1 "src/main.nr:2: library code names the tests module" \
+  bash "$check" "$tests_alias"
+
+tests_declared="$(package_with_tests_module tests_declared 'mod tests;
+
+fn main(x: Field) -> pub Field {
+    count_tests(x)
+}
+
+fn count_tests(x: Field) -> Field {
+    x
+}' "$test_helper")"
+row "library code declaring a tests module, or naming a function after tests, passes" 0 "" \
+  bash "$check" "$tests_declared"
+
+tests_in_tests="$(package_with tests_in_tests 'mod tests;
+
+pub fn f(x: Field) -> Field {
+    x
+}' 'use crate::tests::helpers::make;
+
+#[test]
+fn uses_a_helper() {
+    let _ = make(1);
+}')"
+row "test code naming a tests module passes" 0 "" bash "$check" "$tests_in_tests"
 
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 
