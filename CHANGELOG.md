@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.1-twilight.3 (Twilight fork, 2026-12-12)
+
+Tests and CI only. No constraint changes: a consumer circuit compiles to the same program.
+
+### Tests
+
+* Every unconstrained hint that constrained code calls has a constrained core that takes the hint's output, and a `tampered_hint_refused_<hint>` row that hands the core a tampered output and expects a refusal. The rows cover the field decoders, the transcript builder, the missing-token capture, the root-entry lookup, the key map, the root key list, `__divmod`, `__slice_field` and the key sort.
+* `capture_missing_tokens_tail_refused` hands the token capture a whitespace-only record. It fails if the check that the transcript tail is empty is removed.
+* The key sort is a fork-side core (`src/key_sort.nr`). It runs the same order and shuffle checks as `noir_sort`, so a tampered sort hint can be tested.
+
+### CI
+
+* `scripts/check-hints.sh`, run by a new `hints` job, refuses a hint call that has no tampered-hint row. A hint called through a type is keyed by that type.
+
+### Removed
+
+* Six private wrappers that nothing called, and the four hints only they used.
+
 ## 0.4.1-twilight.2 (Twilight fork, 2026-12-11)
 
 Soundness fixes from an internal audit of `v0.4.1-twilight.1`.
