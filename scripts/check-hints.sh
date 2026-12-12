@@ -18,8 +18,10 @@
 #   #[test(should_fail_with = "...")]
 #   fn tampered_hint_refused_name() { ... }
 #
-# A hint declared in the package with no return type needs no test: it returns
-# nothing a prover could replace, and only chooses an error message.
+# A hint declared in the package with no return type, and called by its plain
+# name, needs no test: it returns nothing a prover could replace, and only
+# chooses an error message. A path or method call can reach another function of
+# that name, so it always needs its test.
 #
 # Comments never hold a hint call or a test. A raw string (`r"..."`, `r#"..."#`
 # at any count of `#`) is refused anywhere under src/, tests included: the scan
@@ -146,6 +148,12 @@ def calls(code: str, start: int, end: int):
             yield match.start(), match.group()
 
 
+def plain(code: str, offset: int) -> bool:
+    """Whether the call at `offset` names its function alone, not through a path
+    or a receiver."""
+    return not code[:offset].rstrip().endswith(("::", "."))
+
+
 def close(code: str, i: int, pair: str) -> int:
     """From the opening bracket of `pair` at `i`, the index after its match."""
     depth = 0
@@ -193,12 +201,13 @@ for package in sys.argv[1:]:
                 continue
             for start, end in unsafe_blocks(masked):
                 for offset, hint in calls(masked, start, end):
-                    hints.append((path, masked.count("\n", 0, offset) + 1, hint))
+                    line = masked.count("\n", 0, offset) + 1
+                    hints.append((path, line, hint, plain(masked, offset)))
     for path, line in raw_strings:
         print(f"{os.path.relpath(path)}:{line}: raw string; write it as a plain string")
         failed = True
-    for path, line, hint in hints:
-        if hint in silent and hint not in returning:
+    for path, line, hint, unqualified in hints:
+        if unqualified and hint in silent and hint not in returning:
             continue
         if hint.lstrip("_") not in tested:
             print(

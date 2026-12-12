@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # check_hints: scripts/check-hints.sh fails on any hint call that constrained code
 # makes, in whatever form, without its tampered-hint test function, and passes
-# when every hint has one. A hint that returns nothing needs no test function.
+# when every hint has one. A hint that returns nothing, called by its plain name,
+# needs no test function.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -208,6 +209,32 @@ mod other {
     }
 }' '')"
 row "a hint named both with and without a return type fails" 1 "hint __z" bash "$check" "$both"
+
+path_to_silent="$(package_with path_to_silent 'pub fn f(x: Field) -> Field {
+    // Safety: probe
+    unsafe { dep::sq(x) }
+}
+
+mod m {
+    unconstrained fn sq(x: Field) {
+        assert(x != 0);
+    }
+}' '')"
+row "a path call sharing its name with a hint that returns nothing fails" 1 "src/lib.nr:3: hint sq" \
+  bash "$check" "$path_to_silent"
+
+method_to_silent="$(package_with method_to_silent 'pub fn f(x: dep::Thing) -> Field {
+    // Safety: probe
+    unsafe { x.sq() }
+}
+
+mod m {
+    unconstrained fn sq(x: Field) {
+        assert(x != 0);
+    }
+}' '')"
+row "a method call sharing its name with a hint that returns nothing fails" 1 "src/lib.nr:3: hint sq" \
+  bash "$check" "$method_to_silent"
 
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 
