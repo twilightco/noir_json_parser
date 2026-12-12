@@ -6,7 +6,7 @@ use crate::_string_tools::slice_field::{
 
 // 0 split as p: the high and low parts of the modulus.
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn low_bits_unique_zero_split_as_the_modulus() {
+fn tampered_hint_refused_slice_200_bits_from_field() {
     let _ = slice_200_bits_from_field_inner(0, PLO_200_felt, PHI_54_felt, false);
 }
 

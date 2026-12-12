@@ -265,7 +265,7 @@ fn mutate_lte_240_claiming_greater_on_distant_values_is_rejected() {
 
 /// The lie in the other direction: claim `x <= y` when `x > y`.
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn mutate_lte_240_claiming_less_or_equal_when_greater_is_rejected() {
+fn tampered_hint_refused_get_lte_predicate_large() {
     let _ = lte_field_240_bit_inner(6, 5, true);
 }
 
@@ -293,7 +293,7 @@ fn lte_240_is_correct_around_the_boundary() {
 // already right, and these rows pin it in its core.
 
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn mutate_lt_16_claiming_less_when_equal_is_rejected() {
+fn tampered_hint_refused_get_lt_predicate_f() {
     let _ = lt_field_16_bit_inner(4, 4, true);
 }
 
