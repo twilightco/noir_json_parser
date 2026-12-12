@@ -163,9 +163,13 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     }
 
     pub(crate) fn set_root_entry(&mut self) {
-        // Safety: check the comments below
+        // Safety: `set_root_entry_inner` checks the index names the record's one root entry
         let root_index = unsafe { __find_root_entry::<MaxNumValues>(self.json_entries_packed) };
+        self.set_root_entry_inner(root_index);
+    }
 
+    /// The constrained core of `set_root_entry`, taking the hint's root index.
+    pub(crate) fn set_root_entry_inner(&mut self, root_index: u32) {
         let packed_entry = self.json_entries_packed[root_index];
         let entry: JSONEntry = packed_entry.into();
 
