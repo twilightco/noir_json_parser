@@ -1,8 +1,7 @@
-use crate::_comparison_tools::lt::assert_lte_240_bit;
-use crate::_comparison_tools::lt::lte_field_240_bit;
 use crate::json::JSON;
 use crate::json_entry::{JSONEntry, JSONEntryPacked};
 use crate::json_tables::TOKEN_ENDS_OBJECT_OR_ARRAY;
+use crate::key_sort::sort_key_hashes;
 use crate::keyhash::FieldHasher;
 
 use crate::utils::cast_num_to_u32;
@@ -32,8 +31,13 @@ impl KeyIndexData {
     }
 
     pub(crate) fn from_field(packed: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` range-checks every part and recomposes `packed` from them
         let result = unsafe { KeyIndexData::__from_field(packed) };
+        KeyIndexData::from_field_inner(packed, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `packed`.
+    pub(crate) fn from_field_inner(packed: Field, result: Self) -> Self {
         // checks that array_index is in range
         result.array_index.assert_max_bit_size::<16>();
         // checks that json_length is in range
@@ -78,7 +82,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
         self.json_entries_packed[MaxNumValues - 1] = JSONEntryPacked::default();
         // when updating identity_to_json_map we are relying on the fact that we can update sorted entry 0? maybe? oof document better
-        let sort_result = noir_sort::sort_advanced(hashlist, lte_field_240_bit, assert_lte_240_bit);
+        let sort_result = sort_key_hashes(hashlist);
 
         let mut sorted_entries: [JSONEntryPacked; MaxNumValues] =
             [JSONEntryPacked::default(); MaxNumValues];
@@ -158,9 +162,13 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     }
 
     pub(crate) fn set_root_entry(&mut self) {
-        // Safety: check the comments below
+        // Safety: `set_root_entry_inner` checks the index names the record's one root entry
         let root_index = unsafe { __find_root_entry::<MaxNumValues>(self.json_entries_packed) };
+        self.set_root_entry_inner(root_index);
+    }
 
+    /// The constrained core of `set_root_entry`, taking the hint's root index.
+    pub(crate) fn set_root_entry_inner(&mut self, root_index: u32) {
         let packed_entry = self.json_entries_packed[root_index];
         let entry: JSONEntry = packed_entry.into();
 

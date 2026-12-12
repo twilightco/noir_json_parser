@@ -107,6 +107,22 @@ jobs:
       - name: Parser agrees with the corpus
         run: "nargo test conformance::"
 
+  hints:
+    name: Every hint has its tampered-hint test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      # Every hint that constrained code calls has a test that hands its constrained
+      # core a tampered output and expects a refusal. The gate's own rows run first,
+      # on fixtures, so a gate that cannot fail fails this job.
+      - name: The gate refuses an untested hint
+        run: bash scripts/check-hints.test.sh
+
+      - name: Every hint has its test
+        run: bash scripts/check-hints.sh
+
   format:
     runs-on: ubuntu-latest
     steps:
@@ -133,6 +149,7 @@ jobs:
       - soundness
       - tables
       - corpus
+      - hints
 
     steps:
       - name: Report overall success

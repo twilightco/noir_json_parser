@@ -90,9 +90,18 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
 
         let keyhash = keyhash + self.root_id * two_pow_224;
 
-        // Safety: The assertion below checks that the keyhash is stored in the the index returned by the unconstrained function
+        // Safety: `get_json_entry_unchecked_inner` checks the slot holds `keyhash`
         let key_index = unsafe { find_key_in_map::<MaxNumValues>(self.key_hashes, keyhash) };
+        self.get_json_entry_unchecked_inner(keyhash, key_index)
+    }
 
+    /// The constrained core of `get_json_entry_unchecked_with_key_index`, taking the
+    /// hint's slot of `keyhash` in the sorted key hashes.
+    pub(crate) fn get_json_entry_unchecked_inner(
+        self,
+        keyhash: Field,
+        key_index: u32,
+    ) -> (JSONEntry, u32) {
         assert_eq(self.key_hashes[key_index], keyhash, "get_json_entry_unchecked: key not found");
         let entry: JSONEntry = self.json_entries_packed[key_index].into();
 
@@ -156,9 +165,7 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
     pub fn get_keys_at_root<let MaxNumKeys: u32, let MaxKeyBytes: u32>(
         self,
     ) -> BoundedVec<BoundedVec<u8, MaxKeyBytes>, MaxNumKeys> {
-        let root_object: JSONEntry =
-            JSONEntry::from(self.json_entries_packed[self.root_index_in_transcript]);
-        // Safety: the length of the index is constrained later.
+        // Safety: `get_keys_at_root_inner` checks the indices name exactly the root's keys
         let key_indices: BoundedVec<Field, MaxNumKeys> = unsafe {
             __get_keys_at_root::<MaxNumKeys, MaxNumValues>(
                 self.root_id,
@@ -167,7 +174,17 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
                 self.unsorted_json_entries_packed,
             )
         };
+        self.get_keys_at_root_inner(key_indices)
+    }
 
+    /// The constrained core of `get_keys_at_root`, taking the hint's slots of the root's
+    /// keys in `unsorted_json_entries_packed`.
+    pub(crate) fn get_keys_at_root_inner<let MaxNumKeys: u32, let MaxKeyBytes: u32>(
+        self,
+        key_indices: BoundedVec<Field, MaxNumKeys>,
+    ) -> BoundedVec<BoundedVec<u8, MaxKeyBytes>, MaxNumKeys> {
+        let root_object: JSONEntry =
+            JSONEntry::from(self.json_entries_packed[self.root_index_in_transcript]);
         assert(key_indices.len() as Field == root_object.num_children);
 
         /*
@@ -500,8 +517,8 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
             SORTED LIST. `self.key_hashes` is sorted non-decreasing:
                 key_hashes[i] <= key_hashes[i + 1]  for every i in 0..MaxNumValues - 1.
             `keymap.nr:compute_keyhash_and_sort_json_entries` establishes it: it sorts
-            `hashlist` with `noir_sort::sort_advanced`, whose constrained part proves
-            (a) that `sorted` is a permutation of `hashlist` (`get_shuffle_indices`,
+            `hashlist` with `key_sort.nr:sort_key_hashes`, whose constrained part proves
+            (a) that `sorted` is a permutation of `hashlist` (its shuffle indices,
             proved in both directions) and (b) `assert_lte_240_bit(sorted[i],
             sorted[i + 1])` over every adjacent pair. Every entry of `hashlist` is a
             200-bit key hash plus a 16-bit `array_index` at 2^208 plus a 16-bit

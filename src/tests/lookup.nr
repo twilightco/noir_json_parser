@@ -26,7 +26,7 @@ fn lookup_target_checked_key_exists_on_an_array_root() {
 // The hint for the parent's entry pointed at the root object instead of the array `b`:
 // an object, but not the container the lookup names.
 #[test(should_fail_with = "adapter_entry_under: parent_id does not name an object")]
-fn lookup_target_checked_parent_hint_points_at_another_object() {
+fn tampered_hint_refused_container_entry_index() {
     let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"b\":[5,6]}");
     let array_b = 2;
     let mut root_object_index = 0;
@@ -46,7 +46,7 @@ fn lookup_target_checked_parent_hint_points_at_another_object() {
 // Key `b` exists, but the witness says it does not, naming the two sorted entries on
 // either side of it as adjacent neighbours of the target.
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn lookup_target_checked_forged_not_found_witness() {
+fn tampered_hint_refused_search_for_key_in_map() {
     let json: JSON<16, 4, 16, 8, 2> = JSON::parse_json_from_string("{\"a\":1,\"b\":2}");
     let keyhash = "b".as_bytes().get_keyhash::<2>();
     let root_id = 1;

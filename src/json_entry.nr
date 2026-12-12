@@ -33,9 +33,13 @@ impl JSONContextStackEntry {
      * @note method cost = 9.5 gates
      **/
     pub(crate) fn from_field(f: Field) -> Self {
-        // Safety: the set of assertions done below will ensure the result is in the correct domain, and the computed result matches the input f
+        // Safety: `from_field_inner` range-checks every part and recomposes `f` from them
         let result = unsafe { JSONContextStackEntry::__from_field(f) };
+        JSONContextStackEntry::from_field_inner(f, result)
+    }
 
+    /// The constrained core of `from_field`, taking the hint's decomposition of `f`.
+    pub(crate) fn from_field_inner(f: Field, result: Self) -> Self {
         result.context.assert_max_bit_size::<8>(); // 1.25
         result.num_entries.assert_max_bit_size::<16>(); // 1.5
         result.current_key_index_and_length.assert_max_bit_size::<32>(); // 1.75
@@ -86,14 +90,6 @@ impl JSONEntry {
         }
     }
 
-    unconstrained fn __extract_parent_index_from_field(f: Field) -> (Field, Field, Field) {
-        let entry = JSONEntry::from_field(f);
-        let low = entry.id;
-        let mid = entry.parent_index;
-        let hi = (f - low - mid * 0x10000) / 0x100000000;
-        (low, mid, hi)
-    }
-
     unconstrained fn __split_child_pointer_from_field(f: Field) -> (Field, Field, Field) {
         let entry = JSONEntry::from_field(f);
         let child_pointer = entry.child_pointer;
@@ -108,9 +104,22 @@ impl JSONEntry {
      * @note ~10 gates, cheaper than a full `from_field`
      **/
     fn extract_child_pointer_from_field(f: Field) -> Field {
-        // Safety: the range checks and the recomposition below pin the decomposition:
-        // the three components sum to less than 2^168, so it is unique.
+        // Safety: `extract_child_pointer_inner` range-checks the three parts and
+        // recomposes `f` from them
         let (lo, child_pointer, hi) = unsafe { JSONEntry::__split_child_pointer_from_field(f) };
+        JSONEntry::extract_child_pointer_inner(f, lo, child_pointer, hi)
+    }
+
+    /// The constrained core of `extract_child_pointer_from_field`, taking the hint's
+    /// split of `f` into the 80 bits below the child pointer, the pointer and the rest.
+    /// The range checks and the recomposition pin the split: the three parts sum to
+    /// less than 2^168, so it is unique.
+    pub(crate) fn extract_child_pointer_inner(
+        f: Field,
+        lo: Field,
+        child_pointer: Field,
+        hi: Field,
+    ) -> Field {
         lo.assert_max_bit_size::<80>();
         child_pointer.assert_max_bit_size::<16>();
         hi.assert_max_bit_size::<72>();
@@ -130,13 +139,6 @@ impl JSONEntry {
             "child pointer was already initialized",
         );
         f + child_pointer * 0x100000000000000000000
-    }
-    unconstrained fn __extract_entry_type_and_id_from_field(f: Field) -> (Field, Field, Field) {
-        let entry = JSONEntry::from_field(f);
-        let id = entry.id;
-        let entry_type = entry.entry_type;
-        let mid = (f - id - entry_type * 0x100000000000000000000000000000000000000) / 0x10000;
-        (id, mid, entry_type)
     }
     unconstrained fn __extract_entry_type_id_and_parent_index_from_field(
         f: Field,
@@ -194,26 +196,6 @@ impl JSONEntry {
 
         (id, parent_index, entry_type)
     }
-    fn extract_entry_type_and_id_from_field(f: Field) -> (Field, Field) {
-        let (id, mid, entry_type) = unsafe { JSONEntry::__extract_entry_type_and_id_from_field(f) };
-        id.assert_max_bit_size::<16>(); // 1.5
-        entry_type.assert_max_bit_size::<16>(); // 1.5
-        mid.assert_max_bit_size::<136>(); // 5.5
-        assert(id + mid * 0x10000 + entry_type * 0x100000000000000000000000000000000000000 == f);
-        (id, entry_type)
-    }
-
-    fn extract_parent_index_from_field(f: Field) -> Field {
-        // Safety: we check all the outputs are in the correct range and we can construct the input from the outputs of the decomposition
-        let (low, parent_index, hi) = unsafe { JSONEntry::__extract_parent_index_from_field(f) };
-
-        low.assert_max_bit_size::<16>(); // 1.75
-        hi.assert_max_bit_size::<128>(); // 5.5
-        parent_index.assert_max_bit_size::<16>(); // 1.75
-        assert(low + parent_index * 0x10000 + hi * 0x100000000 == f); // 1
-        // 10 gates?
-        parent_index
-    }
     unconstrained fn __from_field(f: Field) -> Self {
         let bytes: [u8; 20] = f.to_be_bytes(); // 10.5 gates
         let entry_type = bytes[0] as Field;
@@ -249,8 +231,13 @@ impl JSONEntry {
         // 4 gates. oof
     }
     fn from_field(f: Field) -> Self {
-        // Safety: we check all the outputs are in the correct range and match the input field value
+        // Safety: `from_field_inner` range-checks every part and recomposes `f` from them
         let result = unsafe { JSONEntry::__from_field(f) };
+        JSONEntry::from_field_inner(f, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `f`.
+    pub(crate) fn from_field_inner(f: Field, result: Self) -> Self {
         result.entry_type.assert_max_bit_size::<8>();
         result.json_length.assert_max_bit_size::<16>();
         result.json_pointer.assert_max_bit_size::<16>();
@@ -266,18 +253,7 @@ impl JSONEntry {
 
 impl std::convert::From<JSONEntryPacked> for JSONEntry {
     fn from(JSONEntryPacked { value: f }: JSONEntryPacked) -> Self {
-        // Safety: we check all the outputs are in the correct range and match the input field value
-        let result = unsafe { JSONEntry::__from_field(f) };
-        result.entry_type.assert_max_bit_size::<8>();
-        result.json_length.assert_max_bit_size::<16>();
-        result.json_pointer.assert_max_bit_size::<16>();
-        result.num_children.assert_max_bit_size::<16>();
-        result.child_pointer.assert_max_bit_size::<16>();
-        result.array_pointer.assert_max_bit_size::<16>();
-        result.parent_index.assert_max_bit_size::<16>();
-        result.id.assert_max_bit_size::<16>();
-        assert(result.to_field() == f);
-        result
+        JSONEntry::from_field(f)
     }
 }
 

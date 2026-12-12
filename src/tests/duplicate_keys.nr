@@ -32,7 +32,7 @@ fn duplicate_key_refused_whatever_the_hint_empty_padding_prefix() {
 // The prefix stretched over all 16 slots, both `a` entries included, with the honest
 // mask of that boundary (15).
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn duplicate_key_refused_whatever_the_hint_hint_points_at_another_entry() {
+fn tampered_hint_refused_count_non_key_entries() {
     let mut mask: [u32; 16] = [1; 16];
     mask[15] = 0;
     repeated_key().assert_no_duplicate_keys_inner(16, mask);

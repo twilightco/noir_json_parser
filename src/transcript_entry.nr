@@ -1,6 +1,3 @@
-use crate::json_tables::ASCII_TO_TOKEN_TABLE;
-use crate::utils::cast_num_to_u32;
-
 pub(crate) struct ValidationFlags {
     pub(crate) push_layer: bool,
     pub(crate) push_layer_type_of_root: bool,
@@ -35,8 +32,13 @@ impl ValidationFlags {
 
     // 3 gates
     pub(crate) fn from_field(f: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` checks the flags recompose `f`
         let r = unsafe { ValidationFlags::__from_field(f) };
+        ValidationFlags::from_field_inner(f, r)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's flags.
+    pub(crate) fn from_field_inner(f: Field, r: Self) -> Self {
         // checks the input field is a valid combination of the outputs of the decomposition d dddddd
         assert_eq(r.to_field(), f);
         r
@@ -70,28 +72,18 @@ impl RawTranscriptEntry {
     // 2 gates to get u16s
     // 5.25 gates total
     pub(crate) fn from_field(felt: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` range-checks every part and recomposes `felt` from them
         let result = unsafe { RawTranscriptEntry::__from_field(felt) };
+        RawTranscriptEntry::from_field_inner(felt, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `felt`.
+    pub(crate) fn from_field_inner(felt: Field, result: Self) -> Self {
         result.length.assert_max_bit_size::<16>();
         result.index.assert_max_bit_size::<16>();
         result.encoded_ascii.assert_max_bit_size::<14>();
         assert_eq(result.to_field(), felt);
         result
-    }
-
-    unconstrained fn __extract_ascii(f: Field) -> (Field, Field) {
-        let r = RawTranscriptEntry::__from_field(f);
-        let ascii = r.encoded_ascii;
-        let remainder = r.index + r.length * 0x10000;
-        (ascii, remainder)
-    }
-    fn extract_ascii(f: Field) -> (Field, Field) {
-        // Safety: ascci length is checked. remainder size is checked. the relation to the input is asserted as well.
-        let (ascii, remainder) = unsafe { RawTranscriptEntry::__extract_ascii(f) };
-        ascii.assert_max_bit_size::<14>();
-        remainder.assert_max_bit_size::<32>();
-        assert(ascii + remainder * 0x10000 == f);
-        (ascii, remainder)
     }
 }
 
@@ -122,11 +114,17 @@ impl ScanData {
     }
 
     pub(crate) fn from_field(f: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` checks the parts recompose `f`
         let result = unsafe { ScanData::__from_field(f) };
+        ScanData::from_field_inner(f, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `f`.
+    /// `scan_token` is not range checked: a split that moves a flag's unit into it still
+    /// recomposes `f`, and the caller's next `JSON_CAPTURE_TABLE` read, or its check of
+    /// the final scan mode, refuses the token it then holds.
+    pub(crate) fn from_field_inner(f: Field, result: Self) -> Self {
         // checks the input field is a valid combination of the outputs of the decomposition
-        // (an error entry carries `error * 0x100000000`, which no combination can match,
-        // so this is also what rejects a rejected byte in a constrained context)
         assert(
             result.scan_token
                 + result.push_transcript as Field * 0x100
@@ -165,26 +163,15 @@ impl TranscriptEntry {
         let token = slices[4] as Field;
         Self { token, index, length }
     }
-    unconstrained fn __get_token(f: Field) -> (Field, Field) {
-        let r = TranscriptEntry::__from_field(f);
-        (r.token, (r.index + r.length * 0x10000))
-    }
-    // 4 gates
-    fn get_token(f: Field) -> Field {
-        // Safety: check the comments below
-        let (token, remainder) = unsafe { TranscriptEntry::__get_token(f) };
-        // checks that remainder is in range
-        remainder.assert_max_bit_size::<32>();
-        // checks that token is in range
-        token.assert_max_bit_size::<8>();
-        // checks that the input is a valid combination of the outputs of the decomposition
-        assert(token + remainder * 0x100 == f);
-        token
-    }
     // 5.25 gates
     pub(crate) fn from_field(felt: Field) -> Self {
-        // Safety: check the comments below
+        // Safety: `from_field_inner` range-checks every part and recomposes `felt` from them
         let result = unsafe { TranscriptEntry::__from_field(felt) };
+        TranscriptEntry::from_field_inner(felt, result)
+    }
+
+    /// The constrained core of `from_field`, taking the hint's decomposition of `felt`.
+    pub(crate) fn from_field_inner(felt: Field, result: Self) -> Self {
         // checks that length is in range
         result.length.assert_max_bit_size::<16>();
         // checks that index is in range
@@ -194,30 +181,5 @@ impl TranscriptEntry {
         // checks that the input is a valid combination of the outputs of the decomposition
         assert_eq(result.to_field(), felt);
         result
-    }
-
-    fn get_token_and_index_length_combined(f: Field) -> (Field, Field) {
-        // Safety: check the comments below
-        let (token, remainder) = unsafe { TranscriptEntry::__get_token(f) };
-        // checks that remainder is in range
-        remainder.assert_max_bit_size::<32>();
-        // checks that token is in range
-        token.assert_max_bit_size::<8>();
-        // checks that the input is a valid combination of the outputs of the decomposition
-        assert(token + remainder * 0x100 == f);
-        (token, remainder)
-    }
-
-    // 5.75 gates
-    fn from_raw(raw_encoded: Field) -> Field {
-        // Safety: check the comments below
-        let (ascii, remainder) = unsafe { RawTranscriptEntry::__extract_ascii(raw_encoded) };
-        // checks that remainder is in range
-        remainder.assert_max_bit_size::<32>();
-        // checks that the input is a valid combination of the outputs of the decomposition
-        assert(ascii + remainder * 0x10000 == raw_encoded);
-        // this lookup enforces an implicit 10 bit range check on ascii
-        let token = ASCII_TO_TOKEN_TABLE[cast_num_to_u32(ascii)];
-        token as Field + remainder * 0x100
     }
 }

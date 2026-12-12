@@ -105,8 +105,8 @@ fn test_get_validity_flags_bad_index_fail_a() {
     let bad_flags: [u32; 10] = [1, 1, 1, 0, 0, 0, 1, 0, 0, 0];
     let _ = get_validity_flags_inner(3, bad_flags);
 }
-#[test(should_fail)]
-fn test_get_validity_flags_bad_index_fail_b() {
+#[test(should_fail_with = "Failed constraint")]
+fn tampered_hint_refused_get_validity_flags() {
     let bad_flags: [u32; 10] = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0];
     let _ = get_validity_flags_inner(3, bad_flags);
 }

@@ -9,7 +9,7 @@ type Record = JSON<32, 5, 32, 16, 2>;
 global MINUS_ONE: Field = -1;
 
 #[test(should_fail_with = "call to assert_max_bit_size")]
-fn array_index_refused_entry_getter() {
+fn tampered_hint_refused_array_index_in_range() {
     // {"a":[10,20],"b":[30,40]}: b[-1] would be 20, the last element of a
     let json: Record = JSON::parse_json_from_string("{\"a\":[10,20],\"b\":[30,40]}");
     let b = json.get_array("b".as_bytes()).unwrap();
