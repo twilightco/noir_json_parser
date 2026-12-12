@@ -6,3 +6,4 @@ mod array_index;
 mod decoders;
 mod lookup;
 mod low_bits;
+mod transcript;

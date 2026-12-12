@@ -578,7 +578,14 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
      *          2. We can't yet tell if an entry is a KEY_TOKEN or a STRING_TOKEN. All keys are represented as STRING_TOKEN. This gets fixed after `swap_keys` is evaluated
      **/
     fn build_transcript(self) -> Self {
-        let mut raw_transcript: [Field; MaxNumTokens] = [0; MaxNumTokens];
+        // Safety: `build_transcript_inner` ties every pushed raw entry to the byte it was
+        // scanned from, its index and its length
+        let raw_transcript = unsafe { __build_transcript::<NumBytes, MaxNumTokens>(self.json) };
+        self.build_transcript_inner(raw_transcript)
+    }
+
+    /// The constrained core of `build_transcript`, taking the hint's raw transcript.
+    pub(crate) fn build_transcript_inner(self, raw_transcript: [Field; MaxNumTokens]) -> Self {
         let mut transcript_ptr: Field = 0;
         let mut scan_mode = GRAMMAR_CAPTURE;
         let mut length: Field = 0;
@@ -592,9 +599,6 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
         // nothing, and a `:` after anything but a string fails the grammar check.
         let mut token_flagged: Field = 0;
         let mut last_flagged: Field = 0;
-
-        // Safety: check the comments below
-        let raw_transcript = unsafe { __build_transcript::<NumBytes, MaxNumTokens>(self.json) };
 
         // 14 gates per iteration, plus the fixed cost of initing the 4,096 entry lookup table
         for i in 0..NumBytes {
@@ -713,12 +717,22 @@ impl<let NumBytes: u32, let NumPackedFields: u32, let MaxNumTokens: u32, let Max
      *          We pick these up via the lookup table PROCESS_RAW_TRANSCRIPT_TABLE
      **/
     fn capture_missing_tokens(&mut self) {
-        let mut transcript_ptr: Field = 0;
-        // hmm probably need a null transcript value?!?!
-        // Safety: check the comments below
+        // Safety: `capture_missing_tokens_inner` ties each slot of the updated transcript
+        // to its raw entry or to the token that entry is missing, and holds every slot
+        // past the length empty
         let updated_transcript = unsafe {
             __capture_missing_tokens::<MaxNumTokens>(self.raw_transcript, self.transcript_length)
         };
+        self.capture_missing_tokens_inner(updated_transcript);
+    }
+
+    /// The constrained core of `capture_missing_tokens`, taking the hint's updated
+    /// transcript.
+    pub(crate) fn capture_missing_tokens_inner(
+        &mut self,
+        updated_transcript: [Field; MaxNumTokens],
+    ) {
+        let mut transcript_ptr: Field = 0;
         // 26? gates per iteration
         let range_valid: [u32; MaxNumTokens] = get_validity_flags(self.transcript_length);
         for i in 0..MaxNumTokens {
@@ -962,7 +976,7 @@ unconstrained fn __build_transcript<let NumBytes: u32, let MaxNumTokens: u32>(
     * @brief We compute the output of `capture_missing_tokens` via an unconstrained function, then validate the result is correct.
     *        Saves some gates for same reason as in __build_transcript
     **/
-unconstrained fn __capture_missing_tokens<let MaxNumTokens: u32>(
+pub(crate) unconstrained fn __capture_missing_tokens<let MaxNumTokens: u32>(
     raw_transcript: [Field; MaxNumTokens],
     transcript_length: u32,
 ) -> [Field; MaxNumTokens] {
