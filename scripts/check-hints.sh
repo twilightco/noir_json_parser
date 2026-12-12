@@ -26,11 +26,13 @@
 #   #[test(should_fail_with = "...")]
 #   fn tampered_hint_refused_name() { ... }
 #
-# A hint called through a type, `Type::__name` or `Self::__name` inside
-# `impl Type`, needs `tampered_hint_refused_name_type` instead, the type's name
-# in snake case: types share hint names such as `__from_field`, and each needs
-# its own test. `JSONEntry::__from_field` needs
-# `tampered_hint_refused_from_field_json_entry`.
+# A hint called through a type, `Type::__name`, `<Type as Trait>::__name`, or
+# `Self::__name` inside `impl Type` or `impl Trait for Type`, needs
+# `tampered_hint_refused_name_type` instead, `type` the last segment of the
+# type's path in snake case: types share hint names such as `__from_field`, and
+# each needs its own test. `JSONEntry::__from_field` needs
+# `tampered_hint_refused_from_field_json_entry`, and `Self::__dec` inside
+# `impl a::B` needs `tampered_hint_refused_dec_b`.
 #
 # A hint declared in the package with no return type, and called by its plain
 # name, needs no test: it returns nothing a prover could replace, and only
@@ -61,6 +63,7 @@ TEST_FN = re.compile(
     r"(?:pub(?:\([a-z]+\))?\s+)?(?:unconstrained\s+)?fn\s+tampered_hint_refused_(\w+)\s*[<(]"
 )
 IDENT = re.compile(r"[A-Za-z_]\w*")
+TYPE_PATH = re.compile(r"(?:[A-Za-z_]\w*\s*::\s*)*([A-Za-z_]\w*)")
 EXPRESSION_CALLEE = re.compile(r"(?:[)\]}]|(?<!\w)\d+)\s*\(")
 TESTS_MODULE = re.compile(r"\b(mod\s+)?tests\b")
 QUALIFIER = re.compile(r"(\w+)\s*(?:::\s*<[^;{}]*>\s*)?::\s*$")
@@ -174,17 +177,18 @@ def plain(code: str, offset: int) -> bool:
 
 
 def impls(code: str):
-    """(start, end, type) of the body of every impl block, `type` the one it is
-    for, in order. An `impl Trait` parameter or return type yields a span inside
-    its function; the impl block holding that function starts first."""
+    """(start, end, type) of the body of every impl block, `type` the last
+    segment of the path of the type it is for, in order. An `impl Trait`
+    parameter or return type yields a span inside its function; the impl block
+    holding that function starts first."""
     for match in IMPL.finditer(code):
         i = skip_space(code, match.end())
         if code.startswith("<", i):
             i = skip_generics(code, i)
         brace = code.find("{", i)
-        name = IDENT.search(re.split(r"\bfor\b", code[i:brace])[-1])
+        name = TYPE_PATH.search(re.split(r"\bfor\b", code[i:brace])[-1])
         if brace >= 0 and name:
-            yield brace, close(code, brace, "{}"), name.group()
+            yield brace, close(code, brace, "{}"), name.group(1)
 
 
 def key(code: str, offset: int, hint: str, blocks: list) -> str:
@@ -192,13 +196,45 @@ def key(code: str, offset: int, hint: str, blocks: list) -> str:
     needs: the hint's own, then its type's in snake case when a type qualifies
     the call."""
     name = hint.lstrip("_")
-    match = QUALIFIER.search(code, max(0, offset - 256), offset)
-    if not match or not match.group(1)[0].isupper():
-        return name
-    owner = match.group(1)
+    owner = qualified_type(code, offset)
+    if owner is None:
+        match = QUALIFIER.search(code, max(0, offset - 256), offset)
+        if not match or not match.group(1)[0].isupper():
+            return name
+        owner = match.group(1)
     if owner == "Self":
         owner = next((t for s, e, t in blocks if s <= offset < e), owner)
     return f"{name}_{WORD_BOUNDARY.sub('_', owner).lower()}"
+
+
+def before(code: str, i: int) -> int:
+    """The index of the last non-space character before `i`, -1 for none."""
+    i -= 1
+    while i >= 0 and code[i].isspace():
+        i -= 1
+    return i
+
+
+def qualified_type(code: str, offset: int):
+    """The last segment of `Type` when the call at `offset` goes through
+    `<Type as Trait>::`, else None."""
+    i = before(code, offset)
+    if i < 1 or code[i - 1 : i + 1] != "::":
+        return None
+    end = before(code, i - 1)
+    if end < 0 or code[end] != ">":
+        return None
+    depth, start = 0, end
+    while start >= 0:
+        depth += {">": 1, "<": -1}.get(code[start], 0)
+        if depth == 0:
+            break
+        start -= 1
+    i = before(code, start)
+    if start < 0 or (i >= 1 and code[i - 1 : i + 1] == "::"):
+        return None
+    name = TYPE_PATH.search(re.split(r"\bas\b", code[start + 1 : end])[0])
+    return name.group(1) if name else None
 
 
 def close(code: str, i: int, pair: str) -> int:

@@ -378,6 +378,99 @@ fn uses_a_helper() {
 }')"
 row "test code naming a tests module passes" 0 "" bash "$check" "$tests_in_tests"
 
+self_in_path_impl="$(package_with self_in_path_impl 'mod a {
+    pub struct B { pub v: Field }
+    pub struct C { pub v: Field }
+}
+
+impl a::B {
+    unconstrained fn __dec(x: Field) -> Field { x }
+    pub fn dec(x: Field) -> Field {
+        // Safety: probe
+        unsafe { Self::__dec(x) }
+    }
+}
+
+impl a::C {
+    unconstrained fn __dec(x: Field) -> Field { x + 1 }
+    pub fn dec(x: Field) -> Field {
+        // Safety: probe
+        unsafe { Self::__dec(x) }
+    }
+}' "$(tested_by dec_a)")"
+row "Self:: in impl a::B needs the test named for B, the type path's last segment" 1 \
+  "src/lib.nr:10: hint __dec has no #[test(should_fail_with = ...)] fn tampered_hint_refused_dec_b" \
+  bash "$check" "$self_in_path_impl"
+
+qualified="$(package_with qualified 'struct B { v: Field }
+struct C { v: Field }
+trait Dec { unconstrained fn __dec(x: Field) -> Field; }
+impl Dec for B { unconstrained fn __dec(x: Field) -> Field { x } }
+impl Dec for C { unconstrained fn __dec(x: Field) -> Field { x + 1 } }
+
+pub fn f(x: Field) -> Field {
+    // Safety: probe
+    let b = unsafe { <B as Dec>::__dec(x) };
+    // Safety: probe
+    let c = unsafe { <C as Dec>::__dec(x) };
+    b + c
+}' "$(tested_by dec)")"
+row "<B as Dec>::__dec needs the test named for B" 1 \
+  "src/lib.nr:9: hint __dec has no #[test(should_fail_with = ...)] fn tampered_hint_refused_dec_b" \
+  bash "$check" "$qualified"
+
+typed_paths="$(package_with typed_paths 'mod a {
+    pub struct B<let N: u32> { pub v: [Field; N] }
+    pub struct C<let N: u32> { pub v: [Field; N] }
+}
+
+pub struct D { pub v: Field }
+
+pub trait Dec {
+    unconstrained fn __dec(x: Field) -> Field;
+}
+
+impl<let N: u32> a::B<N> {
+    unconstrained fn __dec(x: Field) -> Field { x }
+    pub fn dec(x: Field) -> Field {
+        // Safety: checked by the caller.
+        unsafe { Self::__dec(x) }
+    }
+}
+
+impl<let N: u32> Dec for a::C<N> {
+    unconstrained fn __dec(x: Field) -> Field { x + 1 }
+}
+
+impl Dec for D {
+    unconstrained fn __dec(x: Field) -> Field { x + 2 }
+}
+
+impl D {
+    pub fn dec(x: Field) -> Field {
+        // Safety: checked by the caller.
+        unsafe { <Self as Dec>::__dec(x) }
+    }
+}
+
+pub fn dec_c(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { <a::C<3> as Dec>::__dec(x) }
+}
+
+pub struct E<T> { pub v: T }
+
+impl<T> E<T> {
+    unconstrained fn __dec(x: Field) -> Field { x + 3 }
+}
+
+pub fn dec_e(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { E::<Field>::__dec(x) }
+}' "$(for h in dec_b dec_c dec_d dec_e; do tested_by "$h"; done)")"
+row "a type path, a type turbofish, <Type as Trait>:: and <Self as Trait>:: pass with the tests named for their types" 0 "" \
+  bash "$check" "$typed_paths"
+
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 
 echo "check_hints: $passed rows passed, $failed failed"
