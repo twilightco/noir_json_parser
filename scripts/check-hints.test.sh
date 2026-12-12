@@ -3,7 +3,7 @@
 # makes, in whatever form, without its tampered-hint test function, and passes
 # when every hint has one. A call through a type needs the test named for that
 # type. A hint that returns nothing, called by its plain name, needs no test
-# function.
+# function. It refuses a call inside an unsafe block whose callee is not a name.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -267,6 +267,56 @@ pub fn wrapped(x: Field) -> Field {
 }' "$(for h in decode_json_thing decode_other_thing decode_wrapper; do tested_by "$h"; done)")"
 row "Self:: in an impl, and a type with a turbofish, pass with the tests named for their types" 0 "" \
   bash "$check" "$typed_forms"
+
+paren_callee="$(package_with paren_callee 'pub fn f(x: Field) -> Field {
+    // Safety: probe
+    unsafe { (__double)(x) }
+}' "$(tested_by double)")"
+row "a call through a parenthesised callee is refused" 1 "src/lib.nr:3: call whose callee is not a name" \
+  bash "$check" "$paren_callee"
+
+indexed_callee="$(package_with indexed_callee 'pub fn f(x: Field) -> Field {
+    // Safety: probe
+    unsafe { [__double][0](x) }
+}' "$(tested_by double)")"
+row "a call through an indexed callee is refused" 1 "src/lib.nr:3: call whose callee is not a name" \
+  bash "$check" "$indexed_callee"
+
+block_callee="$(package_with block_callee 'pub fn f(x: Field) -> Field {
+    // Safety: probe
+    unsafe {
+        let y = { __double }(x);
+        y
+    }
+}' "$(tested_by double)")"
+row "a call through a block callee is refused" 1 "src/lib.nr:4: call whose callee is not a name" \
+  bash "$check" "$block_callee"
+
+tuple_callee="$(package_with tuple_callee 'pub fn f(x: Field) -> Field {
+    let t = (__double, 0);
+    // Safety: probe
+    unsafe { t . 0 (x) }
+}' "$(tested_by double)")"
+row "a call through a tuple field is refused" 1 "src/lib.nr:4: call whose callee is not a name" \
+  bash "$check" "$tuple_callee"
+
+digit_name="$(package_with digit_name 'pub fn f(x: Field) -> Field {
+    // Safety: checked by the caller.
+    unsafe { __to_u8(x) }
+}' "$(tested_by to_u8)")"
+row "a hint whose name ends in a digit is a call by name" 0 "" bash "$check" "$digit_name"
+
+outside_unsafe="$(package_with outside_unsafe 'fn g(x: Field) -> Field {
+    x + 1
+}
+
+pub fn f(x: Field) -> Field {
+    let fs = [g];
+    // Safety: checked by the caller.
+    let y = unsafe { __h(x) };
+    (g)(fs[0](y))
+}' "$(tested_by h)")"
+row "a call through an expression outside an unsafe block passes" 0 "" bash "$check" "$outside_unsafe"
 
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 

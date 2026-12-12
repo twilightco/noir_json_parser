@@ -8,7 +8,12 @@
 # Constrained code reaches an unconstrained function only inside an `unsafe`
 # block, so every call inside one counts as a hint call: a plain call, a path
 # call, a method call, a call with a turbofish, wherever it sits in the block and
-# however it is spread over lines. Keep anything else out of the block.
+# however it is spread over lines. Keep anything else out of the block. A call
+# whose callee is an expression, not a name, is refused, since the scan cannot
+# tell which function it reaches: `(f)(x)`, `[f][0](x)`, `{ f }(x)`, `t.0(x)`.
+# The scan reads that as a `(` straight after `)`, `]`, `}` or a tuple index, so
+# a tuple after a block statement, `for ... { } (a, b)`, is refused too. Call
+# the hint by its name.
 #
 # Library code is every file under the package's src/ outside a tests/
 # directory or a tests.nr, `#[test]` functions included: library code can call
@@ -35,7 +40,7 @@
 # it as a plain string with escapes instead.
 #
 # With no argument it checks this repository's package. Exit 1 names each hint
-# call without its test and each raw string; exit 0 prints nothing.
+# call without its test and each form refused above; exit 0 prints nothing.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -53,6 +58,7 @@ TEST_FN = re.compile(
     r"(?:pub(?:\([a-z]+\))?\s+)?(?:unconstrained\s+)?fn\s+tampered_hint_refused_(\w+)\s*[<(]"
 )
 IDENT = re.compile(r"[A-Za-z_]\w*")
+EXPRESSION_CALLEE = re.compile(r"(?:[)\]}]|(?<!\w)\d+)\s*\(")
 QUALIFIER = re.compile(r"(\w+)\s*(?:::\s*<[^;{}]*>\s*)?::\s*$")
 IMPL = re.compile(r"\bimpl\b")
 WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -221,7 +227,7 @@ for package in sys.argv[1:]:
     src = os.path.join(os.path.normpath(package), "src")
     if not os.path.isdir(src):
         continue
-    hints, tested, raw_strings = [], set(), []
+    hints, tested, refused = [], set(), []
     returning, silent = set(), set()
     for top, _, names in sorted(os.walk(src)):
         for name in sorted(names):
@@ -230,7 +236,10 @@ for package in sys.argv[1:]:
             path = os.path.join(top, name)
             with open(path) as f:
                 code, masked, raw = strip(f.read())
-            raw_strings += [(path, code.count("\n", 0, offset) + 1) for offset in raw]
+            refused += [
+                (path, code.count("\n", 0, offset) + 1, "raw string; write it as a plain string")
+                for offset in raw
+            ]
             tested.update(TEST_FN.findall(code))
             for declared, returns in declarations(masked):
                 (returning if returns else silent).add(declared)
@@ -238,12 +247,17 @@ for package in sys.argv[1:]:
                 continue
             blocks = list(impls(masked))
             for start, end in unsafe_blocks(masked):
+                refused += [
+                    (path, masked.count("\n", 0, match.end()) + 1,
+                     "call whose callee is not a name; call the hint by its name")
+                    for match in EXPRESSION_CALLEE.finditer(masked, start, end)
+                ]
                 for offset, hint in calls(masked, start, end):
                     line = masked.count("\n", 0, offset) + 1
                     needs = key(masked, offset, hint, blocks)
                     hints.append((path, line, hint, plain(masked, offset), needs))
-    for path, line in raw_strings:
-        print(f"{os.path.relpath(path)}:{line}: raw string; write it as a plain string")
+    for path, line, reason in refused:
+        print(f"{os.path.relpath(path)}:{line}: {reason}")
         failed = True
     for path, line, hint, unqualified, needs in hints:
         if unqualified and hint in silent and hint not in returning:
