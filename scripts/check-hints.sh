@@ -19,7 +19,9 @@
 # directory or a tests.nr, `#[test]` functions included: library code can call
 # one. Keep test code in a tests/ directory or a tests.nr. Library code names a
 # `tests` module only to declare it, `mod tests;`: a path or an alias through
-# one is refused, since the scan does not read test files for hint calls.
+# one is refused, since the scan does not read test files for hint calls. A
+# test file holds no `impl`, since library code can call the methods an impl
+# block adds to a library type.
 #
 # Each hint `__name` needs, somewhere in src/, a test function declared as
 #
@@ -32,17 +34,36 @@
 # type's path in snake case: types share hint names such as `__from_field`, and
 # each needs its own test. `JSONEntry::__from_field` needs
 # `tampered_hint_refused_from_field_json_entry`, and `Self::__dec` inside
-# `impl a::B` needs `tampered_hint_refused_dec_b`.
+# `impl a::B` needs `tampered_hint_refused_dec_b`. The type must be a struct the
+# package declares: a call through a trait, a type parameter, `Self` outside an
+# impl block or a type declared elsewhere is refused, since one test would cover
+# every type such a call reaches. The rule matches the qualifier's name, not the
+# type it resolves to, so a type parameter or a test file's struct that shares a
+# declared struct's name passes. The scan looks for the qualifier in the 256
+# characters before the hint's name and reads a lower-case qualifier as a
+# module, so a qualifier behind a long comment, or a lower-case trait or type
+# parameter, leaves the call keyed by the hint alone. A method call,
+# `x.__name()`, is keyed by the hint alone too, so one test covers every type
+# with a method of that name, a type parameter's included. Give each hint method
+# a name no other type declares.
 #
 # A hint declared in the package with no return type, and called by its plain
 # name, needs no test: it returns nothing a prover could replace, and only
 # chooses an error message. A path or method call can reach another function of
-# that name, so it always needs its test.
+# that name, so it always needs its test. Library code names such a hint only
+# to declare or call it: any other use, such as a `let` or a parameter of that
+# name, is refused, since a binding could put another function behind the name.
 #
 # Comments never hold a hint call or a test. A raw string (`r"..."`, `r#"..."#`
 # at any count of `#`) is refused anywhere under src/, tests included: the scan
 # does not read raw strings, so one could hide a hint call or fake a test. Write
 # it as a plain string with escapes instead.
+#
+# The scan reads source text, not the code a comptime macro assembles from it.
+# A hint call written out whole in a `quote { ... }` is seen. A fragment spliced
+# in with `$`, or code built from a string, goes unseen whatever it holds: a
+# hint call, or a refused form such as an `impl` in a test file. Write quoted
+# `unsafe` blocks whole, and never build code from a string.
 #
 # With no argument it checks this repository's package. Exit 1 names each hint
 # call without its test and each form refused above; exit 0 prints nothing.
@@ -71,6 +92,7 @@ IMPL = re.compile(r"\bimpl\b")
 WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 RAW_STRING = re.compile(r'r(#*)"')
 DECLARATION = re.compile(r"\bunconstrained\s+fn\s+(\w+)")
+DECLARED_TYPE = re.compile(r"\bstruct\s+([A-Za-z_]\w*)")
 NOT_CALLS = {"if", "while", "for", "match", "return", "in", "let", "mut", "else"}
 
 
@@ -191,20 +213,20 @@ def impls(code: str):
             yield brace, close(code, brace, "{}"), name.group(1)
 
 
-def key(code: str, offset: int, hint: str, blocks: list) -> str:
+def key(code: str, offset: int, hint: str, blocks: list) -> tuple:
     """The name after `tampered_hint_refused_` that the hint call at `offset`
-    needs: the hint's own, then its type's in snake case when a type qualifies
-    the call."""
+    needs, and the name of the type qualifying the call, None for none: the
+    hint's own name, then the type's in snake case."""
     name = hint.lstrip("_")
     owner = qualified_type(code, offset)
     if owner is None:
         match = QUALIFIER.search(code, max(0, offset - 256), offset)
         if not match or not match.group(1)[0].isupper():
-            return name
+            return name, None
         owner = match.group(1)
     if owner == "Self":
         owner = next((t for s, e, t in blocks if s <= offset < e), owner)
-    return f"{name}_{WORD_BOUNDARY.sub('_', owner).lower()}"
+    return f"{name}_{WORD_BOUNDARY.sub('_', owner).lower()}", owner
 
 
 def before(code: str, i: int) -> int:
@@ -268,7 +290,7 @@ for package in sys.argv[1:]:
     if not os.path.isdir(src):
         continue
     hints, tested, refused = [], set(), []
-    returning, silent = set(), set()
+    returning, silent, types, library = set(), set(), set(), []
     for top, _, names in sorted(os.walk(src)):
         for name in sorted(names):
             if not name.endswith(".nr"):
@@ -283,8 +305,15 @@ for package in sys.argv[1:]:
             tested.update(TEST_FN.findall(code))
             for declared, returns in declarations(masked):
                 (returning if returns else silent).add(declared)
+            types.update(DECLARED_TYPE.findall(masked))
             if is_test_file(os.path.relpath(path, src)):
+                refused += [
+                    (path, masked.count("\n", 0, match.start()) + 1,
+                     "impl in a test file; library code can call its methods")
+                    for match in IMPL.finditer(masked)
+                ]
                 continue
+            library.append((path, masked))
             refused += [
                 (path, masked.count("\n", 0, match.start()) + 1,
                  "library code names the tests module; only `mod tests;` may")
@@ -300,13 +329,32 @@ for package in sys.argv[1:]:
                 ]
                 for offset, hint in calls(masked, start, end):
                     line = masked.count("\n", 0, offset) + 1
-                    needs = key(masked, offset, hint, blocks)
-                    hints.append((path, line, hint, plain(masked, offset), needs))
+                    needs, owner = key(masked, offset, hint, blocks)
+                    hints.append((path, line, hint, plain(masked, offset), needs, owner))
+    exempt = silent - returning
+    for path, masked in library:
+        called = {offset for offset, _ in calls(masked, 0, len(masked))}
+        called |= {match.start(1) for match in DECLARATION.finditer(masked)}
+        refused += [
+            (path, masked.count("\n", 0, match.start()) + 1,
+             f"{match.group()} named other than to call or declare it; "
+             "its exemption from a test goes by name")
+            for match in IDENT.finditer(masked)
+            if match.group() in exempt
+            and match.start() not in called
+        ]
     for path, line, reason in refused:
         print(f"{os.path.relpath(path)}:{line}: {reason}")
         failed = True
-    for path, line, hint, unqualified, needs in hints:
-        if unqualified and hint in silent and hint not in returning:
+    for path, line, hint, unqualified, needs, owner in hints:
+        if owner is not None and owner not in types:
+            print(
+                f"{os.path.relpath(path)}:{line}: hint {hint} called through "
+                f"{owner}, not a struct the package declares"
+            )
+            failed = True
+            continue
+        if unqualified and hint in exempt:
             continue
         if needs not in tested:
             print(
