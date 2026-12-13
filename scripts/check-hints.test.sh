@@ -550,6 +550,27 @@ row "library code naming a hint with no return type other than to call or declar
   "src/lib.nr:2: __check named other than to call or declare it" \
   bash "$check" "$shadowed_silent"
 
+generic_silent="$(package_with generic_silent 'pub fn f(x: Field) {
+    // Safety: it only chooses an error message.
+    unsafe { __check::<3>(x) };
+}
+
+unconstrained fn __check<let N: u32>(x: Field) {
+    assert(x != N as Field, "equal");
+}' '')"
+row "a generic hint declared with no return type passes" 0 "" bash "$check" "$generic_silent"
+
+self_in_trait="$(package_with self_in_trait 'trait Dec {
+    unconstrained fn __dec(x: Field) -> Field;
+    fn dec(x: Field) -> Field {
+        // Safety: probe
+        unsafe { Self::__dec(x) }
+    }
+}' "$(tested_by dec_self)")"
+row "Self:: outside an impl block is refused" 1 \
+  "src/lib.nr:5: hint __dec called through Self, not a struct the package declares" \
+  bash "$check" "$self_in_trait"
+
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 
 echo "check_hints: $passed rows passed, $failed failed"

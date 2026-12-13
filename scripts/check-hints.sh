@@ -37,7 +37,15 @@
 # `impl a::B` needs `tampered_hint_refused_dec_b`. The type must be a struct the
 # package declares: a call through a trait, a type parameter, `Self` outside an
 # impl block or a type declared elsewhere is refused, since one test would cover
-# every type such a call reaches.
+# every type such a call reaches. The rule matches the qualifier's name, not the
+# type it resolves to, so a type parameter or a test file's struct that shares a
+# declared struct's name passes. The scan looks for the qualifier in the 256
+# characters before the hint's name and reads a lower-case qualifier as a
+# module, so a qualifier behind a long comment, or a lower-case trait or type
+# parameter, leaves the call keyed by the hint alone. A method call,
+# `x.__name()`, is keyed by the hint alone too, so one test covers every type
+# with a method of that name, a type parameter's included. Give each hint method
+# a name no other type declares.
 #
 # A hint declared in the package with no return type, and called by its plain
 # name, needs no test: it returns nothing a prover could replace, and only
@@ -51,8 +59,11 @@
 # does not read raw strings, so one could hide a hint call or fake a test. Write
 # it as a plain string with escapes instead.
 #
-# The scan reads source text, not code a comptime macro generates, so a hint
-# call in quoted code goes unseen. Keep hint calls out of quoted code.
+# The scan reads source text, not the code a comptime macro assembles from it.
+# A hint call written out whole in a `quote { ... }` is seen. A fragment spliced
+# in with `$`, or code built from a string, goes unseen whatever it holds: a
+# hint call, or a refused form such as an `impl` in a test file. Write quoted
+# `unsafe` blocks whole, and never build code from a string.
 #
 # With no argument it checks this repository's package. Exit 1 names each hint
 # call without its test and each form refused above; exit 0 prints nothing.
@@ -323,6 +334,7 @@ for package in sys.argv[1:]:
     exempt = silent - returning
     for path, masked in library:
         called = {offset for offset, _ in calls(masked, 0, len(masked))}
+        called |= {match.start(1) for match in DECLARATION.finditer(masked)}
         refused += [
             (path, masked.count("\n", 0, match.start()) + 1,
              f"{match.group()} named other than to call or declare it; "
