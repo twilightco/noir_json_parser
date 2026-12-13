@@ -4,7 +4,10 @@
 # when every hint has one. A call through a type needs the test named for that
 # type. A hint that returns nothing, called by its plain name, needs no test
 # function. It refuses a call inside an unsafe block whose callee is not a name,
-# and library code that names a tests module other than to declare it.
+# library code that names a tests module other than to declare it, an impl
+# block in a test file, a call through a qualifier that is not a struct the
+# package declares, and library code that names a hint with no return type
+# other than to call or declare it.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -238,17 +241,23 @@ mod m {
 row "a method call sharing its name with a hint that returns nothing fails" 1 "src/lib.nr:3: hint sq" \
   bash "$check" "$method_to_silent"
 
-type_path="$(package_with type_path 'impl JSONThing {
+type_path="$(package_with type_path 'struct JSONThing {}
+
+impl JSONThing {
     pub fn decode(x: Field) -> Field {
         // Safety: checked by the caller.
         unsafe { JSONThing::__decode(x) }
     }
 }' "$(tested_by decode)")"
 row "a Type::__hint call needs the test named for its type, not the bare hint" 1 \
-  "src/lib.nr:4: hint __decode has no #[test(should_fail_with = ...)] fn tampered_hint_refused_decode_json_thing" \
+  "src/lib.nr:6: hint __decode has no #[test(should_fail_with = ...)] fn tampered_hint_refused_decode_json_thing" \
   bash "$check" "$type_path"
 
-typed_forms="$(package_with typed_forms 'impl<let N: u32> JSONThing<N> {
+typed_forms="$(package_with typed_forms 'struct JSONThing<let N: u32> {}
+struct OtherThing<let N: u32> {}
+struct Wrapper<let N: u32> {}
+
+impl<let N: u32> JSONThing<N> {
     pub fn decode(x: impl Into<Field>) -> Field {
         // Safety: checked by the caller.
         unsafe { Self::__decode(x) }
@@ -470,6 +479,76 @@ pub fn dec_e(x: Field) -> Field {
 }' "$(for h in dec_b dec_c dec_d dec_e; do tested_by "$h"; done)")"
 row "a type path, a type turbofish, <Type as Trait>:: and <Self as Trait>:: pass with the tests named for their types" 0 "" \
   bash "$check" "$typed_paths"
+
+impl_in_tests="$(package_with_tests_module impl_in_tests 'mod tests;
+
+pub struct S { pub x: Field }
+
+fn main(x: Field) -> pub Field {
+    S { x }.helper()
+}' 'impl crate::S {
+    pub fn helper(self) -> Field {
+        // Safety: probe
+        unsafe { __double(self.x) }
+    }
+}
+
+unconstrained fn __double(x: Field) -> Field {
+    x * 2
+}')"
+row "an impl block in a test file is refused" 1 "src/tests.nr:1: impl in a test file" \
+  bash "$check" "$impl_in_tests"
+
+trait_qualifier="$(package_with trait_qualifier 'struct B { v: Field }
+struct C { v: Field }
+trait Dec { unconstrained fn __dec(self) -> Field; }
+impl Dec for B { unconstrained fn __dec(self) -> Field { self.v } }
+impl Dec for C { unconstrained fn __dec(self) -> Field { self.v + 1 } }
+
+pub fn f(x: Field) -> Field {
+    // Safety: probe
+    let b = unsafe { Dec::__dec(B { v: x }) };
+    // Safety: probe
+    let c = unsafe { Dec::__dec(C { v: x }) };
+    b + c
+}' "$(tested_by dec_dec)")"
+row "a hint called through a trait is refused" 1 \
+  "src/lib.nr:9: hint __dec called through Dec, not a struct the package declares" \
+  bash "$check" "$trait_qualifier"
+
+generic_qualifier="$(package_with generic_qualifier 'struct B { v: Field }
+trait Dec { unconstrained fn __dec(x: Field) -> Field; }
+impl Dec for B { unconstrained fn __dec(x: Field) -> Field { x } }
+
+fn run<T: Dec>(x: Field) -> Field {
+    // Safety: probe
+    unsafe { T::__dec(x) }
+}
+
+pub fn f(x: Field) -> Field {
+    run::<B>(x)
+}' "$(tested_by dec_t)")"
+row "a hint called through a type parameter is refused" 1 \
+  "src/lib.nr:7: hint __dec called through T, not a struct the package declares" \
+  bash "$check" "$generic_qualifier"
+
+shadowed_silent="$(package_with shadowed_silent 'pub fn f(x: Field) -> Field {
+    let __check = __double;
+    // Safety: probe
+    let y = unsafe { __check(x) };
+    y
+}
+
+unconstrained fn __check(x: Field) {
+    assert(x != 0, "zero");
+}
+
+unconstrained fn __double(x: Field) -> Field {
+    x * 2
+}' "$(tested_by double)")"
+row "library code naming a hint with no return type other than to call or declare it is refused" 1 \
+  "src/lib.nr:2: __check named other than to call or declare it" \
+  bash "$check" "$shadowed_silent"
 
 row "the repository passes" 0 "" bash -c "cd '$root' && bash scripts/check-hints.sh"
 
