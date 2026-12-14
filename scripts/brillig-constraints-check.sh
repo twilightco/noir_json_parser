@@ -22,7 +22,7 @@
 #
 # So this script does two things:
 #
-#   1. compiles a real bin consumer of the library and fails on any `bug:`
+#   1. compiles a real bin consumer, checks for `bug:` and runs it with its Prover.toml
 #   2. compiles the SAME consumer against a copy of the library with the canary applied,
 #      and fails if the lint does NOT fire
 #
@@ -66,6 +66,9 @@ if ! [ -f "$WORK/real/target/consumer.json" ]; then
 elif grep -qE '^bug:' "$WORK/real.log"; then
   echo "   FAIL: missing Brillig constraint"
   grep -A6 '^bug:' "$WORK/real.log" | sed 's/^/     /'
+  status=1
+elif ! ( cd "$WORK/real" && nargo execute ); then
+  echo "   FAIL: the consumer could not execute with its Prover.toml"
   status=1
 else
   echo "   clean"

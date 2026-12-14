@@ -12,10 +12,11 @@ fn main(text: [u8; 256], key: [u8; 6]) -> pub u64 {
         json_parser::JSONGeneric::parse_json(text);
     json.assert_no_duplicate_keys();
 
-    let s: BoundedVec<u8, 31> = json.get_string_unchecked(BoundedVec::from_parts_unchecked(key, 4));
+    let user_key = BoundedVec::from_parts(key, 4);
+    let s: BoundedVec<u8, 31> = json.get_string_unchecked(user_key);
     let n = json.get_number_unchecked("amount".as_bytes());
     let lit = json.get_literal_unchecked("flag".as_bytes());
-    let v: json_parser::JSONValue<31> = json.get_value(key).unwrap();
+    let v: json_parser::JSONValue<31> = json.get_value(user_key).unwrap();
     let arr = json.get_array_unchecked("list".as_bytes());
     let first: json_parser::JSONValue<31> = arr.get_value_from_array_unchecked(0);
 
