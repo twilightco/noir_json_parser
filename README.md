@@ -229,6 +229,8 @@ nargo test                # the suite
 nargo test mutations::    # the mutation suite alone
 nargo check               # must be clean of `bug:` diagnostics
 nargo test test_make      # the committed tables match their generators
+./scripts/brillig-constraints-check.sh          # compile and execute consumers
+./scripts/brillig-constraints-check.sh --prove  # also prove and verify (bb 6.1.0)
 ```
 
 `src/json_tables.nr` is generated. Never hand-edit it — change the sub-tables in
